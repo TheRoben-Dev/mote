@@ -63,6 +63,10 @@ Tailscale Serve. A certificate for a name that only resolves inside the tailnet 
 
 If Caddy uses the host's network, leave `MOTE_PROXY_NETWORK` empty and use `reverse_proxy 127.0.0.1:8430`.
 
+Caddy and Tailscale Serve can't share a port. If `tailscale serve status` shows anything on port 443, Tailscale answers there for every
+device on the tailnet and rejects Caddy's names with a TLS error, while a test on the server itself still reaches Caddy. Move that service to
+Caddy or to another port, and always test from another device.
+
 ### Tailscale Serve
 
 ```sh
