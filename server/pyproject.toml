@@ -1,0 +1,41 @@
+[project]
+name = "mote"
+version = "0.0.0"
+description = "Mote: web server and background worker"
+requires-python = ">=3.12"
+dependencies = [
+  "starlette>=0.47,<1",
+  "uvicorn>=0.35,<1",
+  "httpx>=0.28,<1",
+  "pyyaml>=6,<7",
+  "markdown-it-py>=4,<5",
+  "nh3>=0.3,<1",
+  "lxml>=6,<7",
+  "pillow>=12,<13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<9", "pytest-xdist", "ruff>=0.12,<1", "mypy>=1.15,<2", "types-PyYAML", "types-lxml", "pip-tools"]
+
+[project.scripts]
+mote = "mote.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["mote"]
+
+[tool.ruff]
+line-length = 160
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S608", "RUF100"]
+
+[tool.mypy]
+strict = true
+files = ["mote"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-n auto -q"

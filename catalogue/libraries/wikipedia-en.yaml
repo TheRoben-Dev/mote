@@ -1,0 +1,8 @@
+name: Wikipedia
+title: English Wikipedia
+language: en
+# The newest file with this name is used. {edition} is a month such as 2026-06.
+source: https://download.kiwix.org/zim/wikipedia/
+file: wikipedia_en_all_nopic_{edition}.zim
+live: https://en.wikipedia.org/wiki/{path}
+license: { name: CC BY-SA 4.0, url: "https://creativecommons.org/licenses/by-sa/4.0/" }

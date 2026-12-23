@@ -1,0 +1,24 @@
+name: Screening
+tagline: Screenshots from the menu bar, with an editor.
+category: utilities
+repo: TheRoben-Dev/Screening
+updates: self
+icon: Screening/Assets.xcassets/AppIcon.appiconset/icon_256x256@2x.png
+docs: [README.md]
+lines:
+  - tag: v{version}
+    label: Mac
+    files:
+      - { name: "Screening-{version}.dmg", platform: macos, label: Mac, needs: macOS 26 or later }
+  - tag: linux-v{version}
+    label: Linux
+    files:
+      - { name: "*linux*", platform: linux, label: Linux }
+notes:
+  macos:
+    title: First launch on a Mac
+    text: Screening isn't notarized, so macOS blocks the first launch.
+    steps:
+      - Open Screening once and dismiss the warning.
+      - Go to System Settings, Privacy & Security, and scroll down to Security.
+      - Choose Open Anyway next to Screening, then confirm.

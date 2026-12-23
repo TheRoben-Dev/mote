@@ -1,0 +1,19 @@
+name: Ryoku theme
+tagline: A CSS Loader theme with ink-wash scenery.
+category: decky
+parent: library-hub
+repo: TheRoben-Dev/Decky-Library
+updates: hub
+screenshots:
+  - { src: ryoku-theme/docs/preview.png, alt: The theme }
+  - { src: ryoku-theme/docs/preview-plugins.png, alt: Plugins in the theme }
+docs: [ryoku-theme/README.md]
+lines:
+  - tag: ryoku-theme-v{version}
+    files:
+      - { name: Ryoku.zip, platform: decky, label: CSS Loader theme }
+notes:
+  decky:
+    title: Installing it
+    text: Library Hub installs this for you. By hand, unzip it into the CSS Loader folder and refresh CSS Loader.
+    command: unzip Ryoku.zip -d ~/homebrew/themes/

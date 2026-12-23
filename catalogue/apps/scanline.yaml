@@ -1,0 +1,25 @@
+name: Scanline
+tagline: One controller-first home for your emulators.
+category: games
+featured: 4
+status: pre-alpha
+repo: TheRoben-Dev/Scanline
+aliases: [Eden Deck, EdenDeck, Eden, mGBA, melonDS, DuckStation, PCSX2, RPCS3, xemu, emulator, Switch, Game Boy, Nintendo DS, PlayStation, Xbox]
+updates: self
+icon: tools/release/steam-art/icon.png
+about: >-
+  Plays Nintendo Switch games through Eden, Game Boy, Color and Advance through mGBA, Nintendo DS through melonDS, PlayStation through
+  DuckStation, PlayStation 2 through PCSX2, PlayStation 3 through RPCS3 and the original Xbox through xemu. The emulators stay
+  unmodified, and you bring your own games, keys and BIOS files.
+docs: [README.md, CHANGELOG.md]
+lines:
+  - tag: v{version}
+    files:
+      - { name: Scanline-linux-x86_64.tar.gz, platform: linux, arch: x86_64, label: "Linux, SteamOS" }
+      - { name: install.sh, support: true }
+      - { name: SHA256SUMS, support: true }
+install:
+  type: script
+  file: Scanline-linux-x86_64.tar.gz
+  script: install.sh
+  source: SCANLINE_RELEASE_URL

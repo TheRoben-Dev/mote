@@ -1,0 +1,19 @@
+name: Dossier theme
+tagline: A CSS Loader theme in ink and paper.
+category: decky
+parent: library-hub
+repo: TheRoben-Dev/Decky-Library
+updates: hub
+screenshots:
+  - { src: dossier-theme/docs/preview.png, alt: The theme }
+  - { src: dossier-theme/docs/preview-plugins.png, alt: Plugins in the theme }
+docs: [dossier-theme/README.md]
+lines:
+  - tag: dossier-theme-v{version}
+    files:
+      - { name: Dossier.zip, platform: decky, label: CSS Loader theme }
+notes:
+  decky:
+    title: Installing it
+    text: Library Hub installs this for you. By hand, unzip it into the CSS Loader folder and refresh CSS Loader.
+    command: unzip Dossier.zip -d ~/homebrew/themes/

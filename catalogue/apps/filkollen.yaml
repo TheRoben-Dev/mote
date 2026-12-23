@@ -1,0 +1,24 @@
+name: Filkollen
+tagline: Finds junk and moves it to the Trash after you review it.
+category: utilities
+status: archived
+repo: TheRoben-Dev/Filkollen
+updates: manual
+icon: Filkollen/Resources/Assets.xcassets/AppIcon.appiconset/icon_512x512.png
+screenshots:
+  - { src: docs/design/before/dark/05-smartscan-results.png, alt: Results of a scan }
+  - { src: docs/design/before/dark/10-category-developerJunk.png, alt: Developer junk }
+  - { src: docs/design/before/dark/33-system-overview.png, alt: System overview }
+docs: [README.md, CHANGELOG.md]
+lines:
+  - tag: v{version}
+    files:
+      - { name: "Filkollen-{version}.dmg", platform: macos, label: "Mac, Apple silicon and Intel", needs: macOS 13 or later }
+notes:
+  macos:
+    title: First launch on a Mac
+    text: Filkollen isn't notarized, so macOS blocks it once.
+    steps:
+      - On macOS 15 or later, open System Settings, Privacy & Security, and choose Open Anyway.
+      - On macOS 13 or 14, right-click the app and choose Open.
+      - Follow the first steps in the app to grant Full Disk Access.

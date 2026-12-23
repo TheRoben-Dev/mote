@@ -1,0 +1,19 @@
+name: Library Hub
+tagline: Installs and updates every plugin and theme here.
+category: decky
+aliases: [Decky, Nightgrid Updater]
+repo: TheRoben-Dev/Decky-Library
+updates: self
+docs: [library-hub/README.md]
+lines:
+  - tag: library-hub-v{version}
+    files:
+      - { name: Library-Hub.zip, platform: decky, label: Decky plugin }
+notes:
+  decky:
+    title: Installing Library Hub
+    text: It needs Decky Loader. Library Hub then installs the rest.
+    steps:
+      - Download the zip on the handheld, in Desktop Mode.
+      - In Game Mode, open Decky's settings and turn on Developer mode.
+      - Choose Developer, Install Plugin from ZIP File, and pick the file.

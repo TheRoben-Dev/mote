@@ -1,0 +1,44 @@
+name: Savefile
+tagline: Records while you play and keeps the good moments.
+category: media
+featured: 3
+repo: TheRoben-Dev/Cnema
+aliases: [Cnema]
+updates: self
+icon: packaging/cnema-1024.png
+screenshots:
+  - { src: docs/screens/quick-player-dark.png, alt: The quick player }
+  - { src: docs/screens/editor-dark.png, alt: The clip editor }
+  - { src: docs/screens/share-dark.png, alt: Sharing a clip }
+  - { src: docs/screens/recap-dark.png, alt: A recap }
+docs: [README.md, CHANGELOG.md]
+lines:
+  - tag: v{version}
+    repo: TheRoben-Dev/Cnema-releases
+    files:
+      - { name: "Savefile-v{version}-macos-apple-silicon.zip", platform: macos, arch: arm64, label: "Mac, Apple silicon" }
+      - { name: "Savefile-v{version}-macos-intel.zip", platform: macos, arch: x86_64, label: "Mac, Intel" }
+      - { name: "Savefile-v{version}-windows-x64-setup.exe", platform: windows, arch: x86_64, label: Windows installer }
+      - { name: "Savefile-v{version}-windows-x64.zip", platform: windows, arch: x86_64, label: Windows portable }
+      - { name: "Savefile-v{version}-linux-x64.tar.gz", platform: linux, arch: x86_64, label: Linux }
+install:
+  type: folder
+  file: "Savefile-v{version}-linux-x64.tar.gz"
+  root: Cnema
+  folder: Savefile
+  program: savefile
+  desktop: share/applications/savefile.desktop
+  icon: share/icons/hicolor/scalable/apps/savefile.svg
+  after: Videos need VLC's library. On Arch that is the vlc and vlc-plugin-ffmpeg packages, on Debian and Ubuntu libvlc5 and vlc-plugin-base.
+notes:
+  macos:
+    title: First launch on a Mac
+    text: The app is still called Cnema.app and isn't signed. Move it to Applications, then right-click it and choose Open, or run this in Terminal.
+    command: xattr -dr com.apple.quarantine /Applications/Cnema.app
+  windows:
+    title: First launch on Windows
+    text: The installer isn't signed. If SmartScreen stops it, choose More info, then Run anyway.
+  linux:
+    title: Before you start it
+    text: Playing videos needs VLC's library and its codec plugins. On Arch, install them with this command. Clipping on Wayland and in Game Mode also needs gpu-screen-recorder.
+    command: sudo pacman -S --needed vlc vlc-plugin-ffmpeg

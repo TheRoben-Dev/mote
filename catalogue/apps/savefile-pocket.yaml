@@ -1,0 +1,19 @@
+name: Savefile Pocket
+tagline: Clips from your handheld, in Game Mode.
+category: games
+repo: TheRoben-Dev/Cnema
+updates: self
+icon: packaging/cnema-1024.png
+lines:
+  - tag: pocket-v{version}
+    files:
+      - { name: SavefilePocket-linux-x86_64.tar.gz, platform: linux, arch: x86_64, label: "SteamOS, Bazzite" }
+install:
+  type: archive
+  file: "SavefilePocket-linux-x86_64.tar.gz"
+  installer: SavefilePocket/install.sh
+  steam: true
+notes:
+  linux:
+    title: What the installer asks for
+    text: It asks for your password once, so the recorder can read the screen in Game Mode. Everything else goes into your home folder.

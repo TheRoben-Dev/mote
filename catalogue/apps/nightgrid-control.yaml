@@ -1,0 +1,15 @@
+name: Nightgrid Control
+tagline: Your servers in Quick Access.
+category: decky
+parent: library-hub
+repo: TheRoben-Dev/Decky-Library
+updates: hub
+docs: [nightgrid-control/README.md]
+lines:
+  - tag: nightgrid-control-v{version}
+    files:
+      - { name: Nightgrid-Control.zip, platform: decky, label: Decky plugin }
+notes:
+  decky:
+    title: Installing it
+    text: Library Hub installs this for you. By hand, use Decky's Developer settings, Install Plugin from ZIP File.

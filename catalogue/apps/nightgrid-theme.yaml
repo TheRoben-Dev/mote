@@ -1,0 +1,16 @@
+name: Nightgrid theme
+tagline: A CSS Loader theme in the Nightgrid style.
+category: decky
+parent: library-hub
+repo: TheRoben-Dev/Decky-Library
+updates: hub
+docs: [nightgrid-theme/README.md]
+lines:
+  - tag: nightgrid-theme-v{version}
+    files:
+      - { name: Nightgrid.zip, platform: decky, label: CSS Loader theme }
+notes:
+  decky:
+    title: Installing it
+    text: Library Hub installs this for you. By hand, unzip it into the CSS Loader folder and refresh CSS Loader.
+    command: unzip Nightgrid.zip -d ~/homebrew/themes/

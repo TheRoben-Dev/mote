@@ -1,0 +1,31 @@
+name: Nightgrid
+tagline: Your whole homelab in one window. No agents, no cloud, just SSH.
+category: homelab
+featured: 1
+repo: TheRoben-Dev/nightgrid
+updates: self
+icon: app/icons/icon.png
+screenshots:
+  - { src: docs/screenshots/overview.png, alt: The overview with every server }
+  - { src: docs/screenshots/docker.png, alt: Containers grouped by project }
+  - { src: docs/screenshots/services.png, alt: Service checks with latency }
+  - { src: docs/screenshots/fleet-disks.png, alt: Disks across every server }
+docs: [README.md, CHANGELOG.md]
+lines:
+  - tag: v{version}
+    files:
+      - { name: "Nightgrid_{version}_aarch64.dmg", platform: macos, arch: arm64, label: "Mac, Apple silicon", needs: macOS 11 or later }
+      - { name: "Nightgrid_{version}_x64-setup.exe", platform: windows, arch: x86_64, label: Windows installer }
+      - { name: nightgrid-portable-x64.zip, platform: windows, arch: x86_64, label: Windows portable }
+      - { name: "Nightgrid_{version}_amd64.AppImage", platform: linux, arch: x86_64, label: Linux AppImage }
+      - { name: "Nightgrid_{version}_amd64.deb", platform: linux, arch: x86_64, label: "Debian, Ubuntu (.deb)" }
+      - { name: "Nightgrid-{version}-1.x86_64.rpm", platform: linux, arch: x86_64, label: "Fedora (.rpm)" }
+install:
+  type: appimage
+  file: "Nightgrid_{version}_amd64.AppImage"
+  folder: Nightgrid
+notes:
+  macos:
+    title: First launch on a Mac
+    text: Nightgrid isn't notarized, so macOS blocks it once. Copy it to Applications, then run this in Terminal.
+    command: xattr -dr com.apple.quarantine /Applications/Nightgrid.app

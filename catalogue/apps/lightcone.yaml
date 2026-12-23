@@ -1,0 +1,32 @@
+name: Lightcone
+tagline: Movies, shows and music, controller first.
+category: media
+featured: 2
+repo: TheRoben-Dev/Lightcone
+updates: self
+icon: data/steam-art/icon.png
+screenshots:
+  - { src: docs/images/controller-mode.jpg, alt: Controller mode }
+  - { src: docs/images/desktop-mode.jpg, alt: Desktop mode }
+  - { src: data/linux/screenshots/movie-detail.png, alt: A film's page }
+  - { src: data/linux/screenshots/desktop-movies.png, alt: The film library }
+docs: [README.md, CHANGELOG.md]
+lines:
+  - tag: v{version}
+    files:
+      - { name: Lightcone-macos-universal.zip, platform: macos, label: "Mac, Apple silicon and Intel" }
+      - { name: Lightcone-windows-x86_64.zip, platform: windows, arch: x86_64, label: Windows }
+      - { name: Lightcone-linux-x86_64.tar.gz, platform: linux, arch: x86_64, label: "Linux, SteamOS" }
+install:
+  type: archive
+  file: "Lightcone-linux-x86_64.tar.gz"
+  installer: Lightcone/install.sh
+  steam: true
+notes:
+  macos:
+    title: First launch on a Mac
+    text: Lightcone isn't notarized. Move it to Applications, then right-click it and choose Open, or run this in Terminal.
+    command: xattr -dr com.apple.quarantine /Applications/Lightcone.app
+  windows:
+    title: Installing on Windows
+    text: Unzip the file and double-click Install Lightcone.cmd. It installs for your user only and needs no administrator.

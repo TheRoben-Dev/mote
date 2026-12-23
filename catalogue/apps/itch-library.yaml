@@ -1,0 +1,15 @@
+name: Itch Library
+tagline: Your itch.io games in Game Mode.
+category: decky
+parent: library-hub
+repo: TheRoben-Dev/Decky-Library
+updates: hub
+docs: [itch-library/README.md]
+lines:
+  - tag: itch-library-v{version}
+    files:
+      - { name: Itch-Library.zip, platform: decky, label: Decky plugin }
+notes:
+  decky:
+    title: Installing it
+    text: Library Hub installs this for you. By hand, use Decky's Developer settings, Install Plugin from ZIP File.

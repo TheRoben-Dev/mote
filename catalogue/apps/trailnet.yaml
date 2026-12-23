@@ -1,0 +1,17 @@
+name: TrailNet
+tagline: Game progress, builds and guides.
+category: games
+featured: 5
+kind: service
+service: trailnet
+repo: TheRoben-Dev/TrailNet
+updates: self
+icon: web/public/icon-512.png
+screenshots:
+  - { src: docs/images/farm-next.jpg, alt: What to farm next }
+  - { src: docs/images/build-check.jpg, alt: A build check }
+  - { src: docs/images/teams.jpg, alt: Teams }
+  - { src: docs/images/pull-calculator.jpg, alt: The pull calculator }
+docs: [README.md, CHANGELOG.md, docs/DEPLOY.md]
+lines:
+  - tag: v{version}

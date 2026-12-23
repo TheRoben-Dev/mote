@@ -1,0 +1,18 @@
+name: Lowpoly theme
+tagline: A CSS Loader theme with low-poly scenery.
+category: decky
+parent: library-hub
+repo: TheRoben-Dev/Decky-Library
+updates: hub
+screenshots:
+  - { src: lowpoly-theme/docs/preview.png, alt: The theme }
+docs: [lowpoly-theme/README.md]
+lines:
+  - tag: lowpoly-theme-v{version}
+    files:
+      - { name: Lowpoly.zip, platform: decky, label: CSS Loader theme }
+notes:
+  decky:
+    title: Installing it
+    text: Library Hub installs this for you. By hand, unzip it into the CSS Loader folder and refresh CSS Loader.
+    command: unzip Lowpoly.zip -d ~/homebrew/themes/

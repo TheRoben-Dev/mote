@@ -1,0 +1,29 @@
+name: Nightgrid Node
+tagline: Keeps watching your servers while Nightgrid is closed.
+category: server
+repo: TheRoben-Dev/nightgrid-node
+updates: manual
+docs: [README.md, CHANGELOG.md, SECURITY.md]
+lines:
+  - tag: v{version}
+    files:
+      - { name: "nightgrid-node-v{version}-x86_64-linux", platform: server, arch: x86_64, label: "Linux server, x86_64" }
+      - { name: "nightgrid-node-v{version}-aarch64-linux", platform: server, arch: arm64, label: "Linux server, 64-bit ARM" }
+      - { name: "nightgrid-node-v{version}-armv7-linux", platform: server, arch: armv7, label: "Linux server, ARMv7" }
+      - { name: "nightgrid-node-v{version}-armv6-linux", platform: server, arch: armv6, label: "Linux server, ARMv6" }
+      - { name: "nightgrid-node-v{version}-i686-linux", platform: server, arch: i686, label: "Linux server, 32-bit x86" }
+      - { name: "nightgrid-node-v{version}-x86_64-windows.exe", platform: server, arch: x86_64, label: Windows Server }
+      - { name: "nightgrid-hub-v{version}-x86_64-linux", platform: server, arch: x86_64, label: "Hub, x86_64", extra: true }
+      - { name: "nightgrid-hub-v{version}-aarch64-linux", platform: server, arch: arm64, label: "Hub, 64-bit ARM", extra: true }
+      - { name: "nightgrid-hub-v{version}-armv7-linux", platform: server, arch: armv7, label: "Hub, ARMv7", extra: true }
+      - { name: "nightgrid-hub-v{version}-armv6-linux", platform: server, arch: armv6, label: "Hub, ARMv6", extra: true }
+      - { name: "nightgrid-hub-v{version}-i686-linux", platform: server, arch: i686, label: "Hub, 32-bit x86", extra: true }
+install:
+  type: binary
+  file: "nightgrid-node-v{version}-{arch}-linux"
+  arch: { x86_64: x86_64, aarch64: aarch64, armv7l: armv7, armv8l: armv7, armv6l: armv6, i686: i686 }
+  run: [sudo, "{file}", install]
+notes:
+  server:
+    title: On the server
+    text: Nightgrid can install the node for you over SSH. The command here does the same by hand, and asks for your sudo password. The hub is optional, for one always-on machine per network.

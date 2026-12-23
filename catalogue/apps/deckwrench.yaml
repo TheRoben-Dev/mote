@@ -1,0 +1,27 @@
+name: DeckWrench
+tagline: Finds and fixes what gets in the way of your games.
+category: games
+repo: TheRoben-Dev/DeckWrench
+updates: self
+icon: data/steam-art/icon.png
+screenshots:
+  - { src: docs/screenshots/controller-home.png, alt: The start page }
+  - { src: docs/screenshots/controller-game.png, alt: One game's page }
+  - { src: docs/screenshots/controller-finding.png, alt: A finding with its fix }
+  - { src: docs/screenshots/desktop-games.png, alt: The desktop layout }
+docs: [README.md, CHANGELOG.md]
+lines:
+  - tag: v{version}
+    files:
+      - { name: DeckWrench-linux-x86_64.tar.gz, platform: linux, arch: x86_64, label: "Linux, SteamOS" }
+      - { name: DeckWrench-windows-x86_64.zip, platform: windows, arch: x86_64, label: Windows }
+      - { name: DeckWrench-decky.zip, platform: decky, label: Decky plugin, extra: true }
+install:
+  type: archive
+  file: "DeckWrench-linux-x86_64.tar.gz"
+  installer: DeckWrench/install.sh
+  steam: true
+notes:
+  decky:
+    title: Installing the Decky plugin
+    text: "In Decky's settings, turn on Developer mode, then choose Developer, Install Plugin from ZIP File."

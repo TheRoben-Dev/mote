@@ -1,0 +1,15 @@
+name: Amazon Library
+tagline: Your Amazon games in Game Mode.
+category: decky
+parent: library-hub
+repo: TheRoben-Dev/Decky-Library
+updates: hub
+docs: [amazon-library/README.md]
+lines:
+  - tag: amazon-library-v{version}
+    files:
+      - { name: Amazon-Library.zip, platform: decky, label: Decky plugin }
+notes:
+  decky:
+    title: Installing it
+    text: Library Hub installs this for you. By hand, use Decky's Developer settings, Install Plugin from ZIP File.

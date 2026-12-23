@@ -1,0 +1,15 @@
+name: Grid Art
+tagline: Artwork from SteamGridDB for your library.
+category: decky
+parent: library-hub
+repo: TheRoben-Dev/Decky-Library
+updates: hub
+docs: [grid-art/README.md]
+lines:
+  - tag: grid-art-v{version}
+    files:
+      - { name: Grid-Art.zip, platform: decky, label: Decky plugin }
+notes:
+  decky:
+    title: Installing it
+    text: Library Hub installs this for you. By hand, use Decky's Developer settings, Install Plugin from ZIP File.

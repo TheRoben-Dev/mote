@@ -1,0 +1,12 @@
+PROJECT_PROMPT.md
+node_modules/
+dist/
+dist-e2e/
+__pycache__/
+*.egg-info/
+.state/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+test-results/

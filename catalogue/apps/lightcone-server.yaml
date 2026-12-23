@@ -1,0 +1,12 @@
+name: Lightcone Server
+tagline: Your films, shows and music in any browser.
+category: media
+kind: service
+service: lightcone-server
+aliases: [Lightcone Web]
+repo: TheRoben-Dev/Lightcone
+updates: manual
+icon: server/app/public/icons/icon-512.png
+docs: [server/README.md]
+lines:
+  - tag: server-v{version}

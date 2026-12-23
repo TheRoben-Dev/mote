@@ -1,0 +1,13 @@
+name: Photon Orchestrator
+tagline: A personal Arch Linux with KDE Plasma and these apps built in.
+category: system
+status: in-development
+repo: TheRoben-Dev/Photon-Arch
+aliases: [Photon, Photon Arch]
+updates: manual
+screenshots:
+  - { src: docs/readme/launcher.png, alt: The desktop with the launcher open }
+  - { src: docs/readme/control-center.png, alt: The control center }
+  - { src: docs/readme/files.png, alt: The file manager }
+docs: [README.md, CHANGELOG.md]
+lines: []

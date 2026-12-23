@@ -1,0 +1,18 @@
+name: Luma Modman
+tagline: A mod manager you can use from the sofa.
+category: games
+repo: TheRoben-Dev/Luma-Modman
+aliases: [Luma]
+updates: self
+icon: data/steam-art/icon.png
+docs: [README.md, CHANGELOG.md]
+lines:
+  - tag: v{version}
+    files:
+      - { name: Luma-linux-x86_64.tar.gz, platform: linux, arch: x86_64, label: "Linux, SteamOS" }
+      - { name: Luma-windows-x86_64.zip, platform: windows, arch: x86_64, label: Windows }
+install:
+  type: archive
+  file: "Luma-linux-x86_64.tar.gz"
+  installer: Luma/install.sh
+  steam: true

@@ -1,0 +1,29 @@
+name: Lightcone TV
+tagline: Lightcone for Samsung TVs.
+category: media
+repo: TheRoben-Dev/Lightcone
+updates: manual
+aliases: [Tizen, Android TV]
+icon: data/steam-art/icon.png
+docs: [tizen/README.md, androidtv/README.md]
+lines:
+  - tag: tizen-v{version}
+    label: Samsung TV
+    files:
+      - { name: "lightcone-tizen-{version}.wgt", platform: tizen, label: "Samsung TV (.wgt)", needs: Samsung TV from 2023 or later }
+  - tag: androidtv-v{version}
+    label: Android TV
+    files:
+      - { name: "*.apk", platform: androidtv, label: "Android TV (.apk)" }
+notes:
+  tizen:
+    title: Installing on a Samsung TV
+    text: A TV can't install the file by itself. A computer on the same network sends it.
+    steps:
+      - On the TV, open Apps, type 1 2 3 4 5 on the remote, turn on Developer mode and enter your computer's IP address. Restart the TV.
+      - On the computer, download the .wgt file here.
+      - Open Apps2Samsung, choose your TV and the downloaded file, then install.
+    link: { text: Full steps, url: "https://github.com/TheRoben-Dev/Lightcone/blob/main/tizen/README.md" }
+  androidtv:
+    title: Installing on Android TV
+    text: Allow your TV's file or browser app to install unknown apps, then open the short address on the TV.
