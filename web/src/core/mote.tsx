@@ -80,7 +80,6 @@ class View {
       this.shown[i]! += (light[i]! - this.shown[i]!) * ease;
       this.red[i]! += (on - this.red[i]!) * quick;
       const x = (i % grid + 0.5) * p, y = (Math.floor(i / grid) + 0.5) * p;
-      if (grid === 45) dot(x, y, p * 0.13, "#1b1b1c");
       if (this.shown[i]! > 0.04) dot(x, y, p * 0.47 * Math.sqrt(this.shown[i]!), "#eceae5");
       if (this.red[i]! > 0.05) dot(x, y, p * 0.5 * Math.sqrt(this.red[i]!), "#e3263c");
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 (2026-12-23)
+
+- Everything is a size smaller on computers, handhelds and TVs, so more fits on the screen. Phones and tablets stay as they were.
+- The dots around Mote that aren't lit are no longer drawn, so the square it lives in can't be seen.
+- The deploy docs warn that Caddy and Tailscale Serve can't share port 443.
+
 ## 0.1.1 (2026-12-23)
 
 - Filling the mirror for the first time no longer runs into GitHub's hourly limit. Checksum files now come from the same address as the downloads.
