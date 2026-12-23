@@ -112,12 +112,17 @@ class Mirror:
 
     # Checksums
 
-    def _text(self, asset: dict[str, Any]) -> str:
+    def _address(self, item: Item, api: str, public: str) -> str:
+        """The API address also works for private repos. The public one doesn't use up the rate limit."""
+        private = self.github.headers(api) and self.store.repos().get(item.release.line.repo.lower(), {}).get("private")
+        return api if private else public
+
+    def _text(self, item: Item, asset: dict[str, Any]) -> str:
         """A small file from the release, such as SHA256SUMS."""
         if asset["size"] > 1_000_000:
             raise MirrorError(f"{asset['name']} is too large to be a checksum file")
         try:
-            return self.github._get(asset["api"], accept="application/octet-stream").text
+            return self.github._get(self._address(item, asset["api"], asset["url"]), accept="application/octet-stream").text
         except GitHubError as error:
             raise MirrorError(f"{asset['name']}: {error}") from None
 
@@ -128,12 +133,12 @@ class Mirror:
         sums = next((a for n, a in assets.items() if n.lower() in {"sha256sums", "sha256sums.txt"}), None)
         if sums and sums["name"] != name:
             if sums["api"] not in self.sums:
-                lines = [line.split(None, 1) for line in self._text(sums).splitlines()]
+                lines = [line.split(None, 1) for line in self._text(item, sums).splitlines()]
                 self.sums[sums["api"]] = {p[1].strip().lstrip("*").removeprefix("./"): p[0].lower() for p in lines if len(p) == 2 and HEX.fullmatch(p[0])}
             if value := self.sums[sums["api"]].get(name):
                 found.append((value, "SHA256SUMS"))
         if own := assets.get(f"{name}.sha256"):
-            match = HEX.search(self._text(own))
+            match = HEX.search(self._text(item, own))
             if not match:
                 raise MirrorError(f"{own['name']} holds no checksum")
             found.append((match[0].lower(), own["name"]))
@@ -187,9 +192,7 @@ class Mirror:
         log.info("mirrored %s, %s", item.path, f"checked against {checks[0][1]}" if checks else "no published checksum")
 
     def _stream(self, item: Item, partial: Path, have: int) -> None:
-        # The API address also works for private repos. The public one doesn't use up the rate limit.
-        private = self.github.headers(item.asset.api) and self.store.repos().get(item.release.line.repo.lower(), {}).get("private")
-        url = item.asset.api if private else item.asset.url
+        url = self._address(item, item.asset.api, item.asset.url)
         headers = {"Accept": "application/octet-stream", "Accept-Encoding": "identity", **self.github.headers(url)}
         if have:
             headers["Range"] = f"bytes={have}-"

@@ -56,7 +56,8 @@ class GitHub:
         return {"Authorization": f"Bearer {token}"} if token and url.startswith(self.config.github) else {}
 
     def _get(self, path: str, etag: str | None = None, accept: str = "application/vnd.github+json") -> httpx.Response:
-        if self.clock() < self.blocked_until:
+        # Only the API has the limit. Files of public repos come from other addresses.
+        if self.clock() < self.blocked_until and (path.startswith(self.config.github) or not path.startswith("http")):
             raise RateLimited(f"GitHub's limit is used up until {time.strftime('%H:%M UTC', time.gmtime(self.blocked_until))}")
         url = path if path.startswith("http") else self.config.github + path
         headers = {"Accept": accept, "X-GitHub-Api-Version": "2022-11-28", **self.headers(url)}

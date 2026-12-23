@@ -252,3 +252,17 @@ def test_files_of_an_app_whose_manifest_is_gone_stay(shop: Any) -> None:
     (s.b.config.catalogue / "apps/lamp.yaml").unlink()
     s.run()
     assert s.files() == names("1.0.0") and load_apps(s.b.config.catalogue)[0] == []
+
+
+def test_a_used_up_api_limit_does_not_stop_the_mirror(shop: Any) -> None:
+    """The first fill of a real mirror needs more checksum files than the 60 questions an hour that GitHub allows without a token."""
+    s = shop()
+    for version in ("1.0.0", "1.1.0", "1.2.0"):
+        files = {f"lamp.{kind}": data(f"lamp{version}{kind}") for kind in ("dmg", "tar.gz")}
+        sums = {"SHA256SUMS": "".join(f"{hashlib.sha256(content).hexdigest()}  {name}\n" for name, content in files.items()).encode()}
+        s.fake.add_release("a/lamp", f"v{version}", {**files, **sums})
+    s.b.sync.read_github()
+    s.b.github.blocked_until = s.b.now + 3600
+    s.fake.limit = 0
+    assert s.run() == [] and len(s.files()) == 6
+    assert {row["proof"] for row in s.b.store.mirrored().values()} == {"SHA256SUMS"}

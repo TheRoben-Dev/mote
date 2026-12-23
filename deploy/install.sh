@@ -78,8 +78,9 @@ if [[ ! -f $env_file ]]; then
     echo "The library is an offline Wikipedia of about 49 GB. Updating it needs room for two copies for a while."
     echo "Nothing is downloaded now. Mote asks again, with the exact size, before the first download."
     echo "The default folder has $(free "$home")."
-    library=$(ask "Library folder [$home/mote/library], or off: ")
+    library=$(ask "Press Enter to use $home/mote/library, or type another folder, or off: ")
   fi
+  case "$library" in [yY] | [yY][eE][sS]) library="" ;; [nN] | [nN][oO]) library=off ;; esac
   if [[ $library != off ]]; then library=$(place "${library:-$home/mote/library}"); fi
   if [[ -n $network ]]; then docker network inspect "$network" >/dev/null 2>&1 || fail "Docker has no network called $network"; fi
 
