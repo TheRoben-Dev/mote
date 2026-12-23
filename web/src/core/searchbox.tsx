@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { encodePath, get } from "./api";
 import { count } from "./format";
 import { findApps, findServices } from "./match";
@@ -28,8 +28,8 @@ export function SearchBox({ still, mascot }: { still: boolean; mascot: boolean }
   useEffect(() => { if (document.activeElement !== input.current || !typed.current) setText(asked); }, [address.href]);
   useEffect(() => { setOpen(false); }, [address.pathname]);
 
-  // Anywhere: / or Ctrl/Cmd+K. Escape on the results page.
-  useEffect(() => {
+  // Anywhere: / or Ctrl/Cmd+K. Escape on the results page. Ready before the first frame, so an early key isn't lost.
+  useLayoutEffect(() => {
     const keys = (e: KeyboardEvent): void => {
       const field = (e.target as HTMLElement).matches("input:not([type=checkbox]), textarea, select");
       const wanted = (e.key === "/" && !field && !e.ctrlKey && !e.metaKey && !e.altKey) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey));
