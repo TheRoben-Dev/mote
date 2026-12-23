@@ -1,7 +1,6 @@
 # What the store must not suggest. New repos and new version lines that aren't here show up under Settings as suggestions.
 repos:
   "*-template": A starting point for apps, not an app
-  Shim: Not offered
   Cnema-releases: Holds Savefile's files
   Decky-Library: Listed as its plugins and themes
 tags:

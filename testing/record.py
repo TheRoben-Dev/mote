@@ -21,9 +21,6 @@ from PIL import Image
 
 OUT = ROOT / "testing/recorded"
 NOTES = 25  # Releases per repo that keep their full notes. Older ones keep the first lines.
-OWNER = "TheRoben-Dev"
-# Not used by a manifest, but part of the profile.
-OTHERS = ["Shim"]
 
 
 def api(path: str) -> object:
@@ -65,7 +62,7 @@ def main() -> None:
     clones = Path(sys.argv[2]) if sys.argv[1:2] == ["--clones"] else None
     apps, _ = load_apps(ROOT / "catalogue")
     repos = []
-    for name in sorted({r for a in apps for r in a.repos} | {f"{OWNER}/{o}" for o in OTHERS}):
+    for name in sorted({r for a in apps for r in a.repos}):
         repo = api(f"repos/{name}")
         if not isinstance(repo, dict) or repo["private"]:
             print("skipped", name)

@@ -126,7 +126,7 @@ function Command({ app, command }: { app: App; command: string }): JSX.Element {
   const [restart, set] = useState(false);
   return (
     <section class="install" id="install" aria-label="Install with one command">
-      <p>Or install it with one line, in bash or fish. It goes into your home folder, and the file is checked first.</p>
+      <p>Or install it with one line, in bash or fish. It goes into your home folder, and the file is checked first. A new Ubuntu needs <code>sudo apt install curl</code> before it.</p>
       <Copy text={restart ? `${command} -s -- --restart-steam` : command} label="Copy the command" />
       {app.steam && (
         <label><input type="checkbox" checked={restart} onChange={(e) => set(e.currentTarget.checked)} />

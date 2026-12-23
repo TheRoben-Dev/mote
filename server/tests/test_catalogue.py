@@ -32,7 +32,8 @@ EXPECTED: dict[str, tuple[str | None, bool, list[str]]] = {
     "scanline": ("0.15.0", False, ["Scanline-linux-x86_64.tar.gz"]),
     "screening": ("1.1.3", False, ["Screening-1.1.3.dmg"]),
     "filkollen": ("0.3.0", True, ["Filkollen-0.3.0.dmg"]),
-    "trailnet": ("0.8.0", False, []),
+    "shim": ("0.2.20", False, ["Shim_0.2.20_aarch64.dmg", "shim-0.2.20-linux-x86_64.tar.gz", "Shim_0.2.20_amd64.AppImage"]),
+    "trailnet": ("0.9.0", False, []),
     "photon-orchestrator": (None, False, []),
     "library-hub": ("0.3.3", False, ["Library-Hub.zip"]),
     "handheld-library": ("0.6.2", False, ["Handheld-Library.zip"]),
@@ -122,7 +123,7 @@ def test_new_repos_and_new_lines_are_only_suggested(synced: Any) -> None:
 def test_the_updates_feed_is_in_order_and_skips_test_builds_of_stable_apps(synced: Any) -> None:
     feed = read_json(synced.config.data / "updates.json")
     assert [u["date"] for u in feed] == sorted((u["date"] for u in feed), reverse=True)
-    assert feed[0]["app"] == "trailnet" and feed[0]["version"] == "0.8.0"
+    assert feed[0]["app"] == "trailnet" and feed[0]["version"] == "0.9.0"
     assert all(u["headline"] for u in feed[:12]), [u for u in feed[:12] if not u["headline"]]
     assert not [u for u in feed if u["app"] == "nightgrid" and u["test"]]
 

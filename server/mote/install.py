@@ -75,24 +75,47 @@ SCRIPT = """
 """
 FOLDER = """
   tar -xzf "$work/$file" -C "$work"
-  local place="$HOME/Applications"/@FOLDER@ data="${XDG_DATA_HOME:-$HOME/.local/share}" old=""
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}" old="" place
+  place=@PLACE@/@FOLDER@
   if [ -e "$place" ]; then
     old="$work/old"
     mv "$place" "$old"
   fi
+  mkdir -p "$data/applications"
   mv "$work"/@ROOT@ "$place" || { [ -z "$old" ] || mv "$old" "$place"; fail "could not write $place"; }
-  mkdir -p "$data/applications" "$HOME/.local/bin"
+  mkdir -p "$HOME/.local/bin"
   ln -sfn "$place"/@PROGRAM@ "$HOME/.local/bin"/@PROGRAM@
-  sed -E -e "s|^(Try)?Exec=[^ ]+|\\\\1Exec=$place"/@PROGRAM@"|" -e "s|^Icon=.*|Icon=$place"/@ICON@"|" \\
-    "$place"/@DESKTOP@ >"$data/applications/$(basename @DESKTOP@)"
+@ENTRY@
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$data/applications" >/dev/null 2>&1 || true
   say "@NAME@ is in $place and in your app menu."
+@LIBRARY@"""
+# The archive brings a menu entry, which only needs the right paths.
+OWN_ENTRY = """\
+  sed -E -e "s|^(Try)?Exec=[^ ]+|\\\\1Exec=$place"/@PROGRAM@"|" -e "s|^Icon=.*|Icon=$place"/@ICON@"|" \\
+    "$place"/@DESKTOP@ >"$data/applications/$(basename @DESKTOP@)\""""
+NEW_ENTRY = """\
+  printf '[Desktop Entry]\\nType=Application\\nName=%s\\nComment=%s\\nExec="%s"\\nIcon=%s\\nTerminal=false\\nCategories=%s\\nStartupWMClass=%s\\n' \\
+    @QNAME@ @QTAGLINE@ "$place"/@PROGRAM@ "$place"/@ICON@ @CATEGORIES@ @PROGRAM@ >"$data/applications/"@ENTRY_ID@.desktop"""
+# Said last, so it isn't missed. The app is installed either way.
+MISSING = """\
+  case "$(ldconfig -p 2>/dev/null || true)" in *@LIBRARY_FILE@*) ;; *) say @LIBRARY_HELP@ ;; esac
 """
 APPIMAGE = """
   local place="$HOME/Applications"/@FOLDER@ data="${XDG_DATA_HOME:-$HOME/.local/share}" start icon
   mkdir -p "$place" "$data/applications" "$data/icons"
   chmod +x "$work/$file"
-  (cd "$work" && "./$file" --appimage-extract .DirIcon >/dev/null 2>&1 && cp -L squashfs-root/.DirIcon "$data/icons/"@ID@.png) 2>/dev/null || true
+  # The picture is behind one or more links, and each has to be unpacked by its own name.
+  (
+    cd "$work"
+    step=.DirIcon
+    for _ in 1 2 3 4; do
+      "./$file" --appimage-extract "$step" >/dev/null 2>&1 || break
+      [ -L "squashfs-root/$step" ] || break
+      step="$(dirname "$step")/$(readlink "squashfs-root/$step")"
+      step=${step#./}
+    done
+    cp -L squashfs-root/.DirIcon "$data/icons/"@ID@.png
+  ) 2>/dev/null || true
   mv -f "$work/$file" "$place"/@FOLDER@.AppImage
   start="\\"$place"/@FOLDER@".AppImage\\""
   # AppImages need FUSE 2, which newer systems leave out. Without it they can unpack themselves instead.
@@ -177,7 +200,18 @@ def script(app: App, summary: dict[str, Any], support: dict[str, str], store: st
     if kind == "archive":
         values["INSTALLER"] = quote(how["installer"])
     elif kind == "folder":
-        values |= {k.upper(): quote(how[k]) for k in ("folder", "root", "program", "icon", "desktop")}
+        values |= {k.upper(): quote(named(how[k])) for k in ("folder", "root", "program", "icon")}
+        values["PLACE"] = '"$data"' if how.get("place") == "data" else '"$HOME/Applications"'
+        if "entry" in how:
+            values |= {"ENTRY_ID": quote(how["entry"]["id"]), "CATEGORIES": quote(how["entry"]["categories"])}
+            body = body.replace("@ENTRY@", NEW_ENTRY)
+        else:
+            values["DESKTOP"] = quote(named(how["desktop"]))
+            body = body.replace("@ENTRY@", OWN_ENTRY)
+        library = how.get("library")
+        body = body.replace("@LIBRARY@", MISSING if library else "")
+        if library:
+            values |= {"LIBRARY_FILE": quote(library["file"]), "LIBRARY_HELP": quote(library["help"])}
     elif kind == "appimage":
         values["FOLDER"] = quote(how["folder"])
     elif kind == "script":

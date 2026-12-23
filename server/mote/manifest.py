@@ -111,7 +111,7 @@ FILE_KEYS = {"name", "platform", "arch", "label", "needs", "extra", "support"}
 INSTALL_KEYS = {
     "archive": ({"file", "installer"}, {"steam", "after"}),
     "script": ({"file", "script", "source"}, {"after"}),
-    "folder": ({"file", "root", "folder", "program", "desktop", "icon"}, {"after"}),
+    "folder": ({"file", "root", "folder", "program", "icon"}, {"after", "desktop", "entry", "place", "library"}),
     "appimage": ({"file", "folder"}, {"after"}),
     "binary": ({"file", "arch", "run"}, {"after"}),
 }
@@ -169,6 +169,11 @@ def parse_app(name: str, raw: Any, private: bool = False) -> App:
         keys = set(install) - {"type"}
         _need(needed <= keys <= needed | optional, f"install needs {', '.join(sorted(needed))}")
         names = {f.name for line in lines for f in line.files}
+        if install["type"] == "folder":
+            _need(("desktop" in install) != ("entry" in install), "install needs either desktop, a file in the archive, or entry, to write one")
+            _need(set(install.get("entry", {"id": 0, "categories": 0})) == {"id", "categories"}, "install.entry needs id and categories")
+            _need(install.get("place", "applications") in {"applications", "data"}, "install.place must be applications or data")
+            _need(set(install.get("library", {"file": 0, "help": 0})) == {"file", "help"}, "install.library needs file and help")
         if install["type"] != "binary":
             _need(install["file"] in names, "install.file must be one of the files")
     notes = raw.get("notes", {})
