@@ -49,15 +49,13 @@ kbd{font:400 0.8125rem var(--mono);color:var(--t1);border:1px solid var(--line);
 .nav a:hover{color:var(--t0)}
 .nav a[aria-current]{color:var(--t0);border-color:var(--t0)}
 .strip{font-size:0.875rem;color:var(--t1);padding-bottom:1rem}
-/* On the home page the search comes first, so its box gets a line of its own. */
-@media(min-width:961px){
-.front{grid-template-columns:auto 1fr}
+/* The home page is a start page: Mote, the search, and then everything else in one centred column. */
+.front{grid-template-columns:auto 1fr;row-gap:1rem;padding-bottom:0}
 .front .word{grid-area:1/1}
 .front .nav{grid-area:1/2;justify-self:end}
-.front .searching{grid-column:1/-1;grid-row:2;max-width:none}
-.front .bar{height:5.5rem;padding-right:1.5rem;gap:1.25rem}
-.front .bar .mote{width:4.75rem;height:4.75rem}
-.front .bar input{font-size:2rem;height:5.25rem}}
+.front .big{grid-area:2/1/auto/-1;justify-self:center;width:13.5rem;height:13.5rem;margin:-1rem 0 0}
+.front .searching{grid-area:3/1/auto/-1;max-width:46rem}
+.front .bar{padding-left:1.375rem}
 /* Shared parts */
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:2.75rem;padding:0 1.125rem;font:500 0.875rem var(--sans);color:var(--t0);background:none;border:1px solid var(--line);white-space:nowrap;border-radius:0}
 .btn:hover{border-color:var(--t0)}
@@ -123,17 +121,11 @@ dialog::backdrop{background:rgba(5,5,6,.82)}
 .pick:hover{background:var(--bg2)}
 .pick[aria-current] .mono{color:var(--t0)}
 /* Home */
-.hero{display:grid;grid-template-columns:26.5rem minmax(0,1fr);gap:3.25rem}
-.herol{display:flex;flex-direction:column;justify-content:space-between;gap:0.875rem}
-.big{width:100%;aspect-ratio:1}
-.shot{display:block;aspect-ratio:1.95;background:var(--bg1);overflow:hidden}
-.shot img{width:100%;height:100%;object-fit:cover;object-position:left top}
-.featrow{display:flex;align-items:center;gap:1.375rem;padding:1.375rem 1.5rem;border-top:1px solid var(--line)}
-.featrow .what{flex:1;min-width:0}
-.featrow .get{min-width:12.5rem;text-align:center}
-.featrow .btn{width:100%}
-.featrow .get .meta{margin-top:0.5rem}
-.featrow .sub{margin-top:0.25rem}
+.block{max-width:76rem;margin:0 auto;padding-top:2.5rem}
+.links{display:flex;gap:1.25rem}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:2.5rem}
+.below{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:2.5rem;padding-top:3.5rem}
+.below dl{padding-top:0.75rem}
 .apps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:3rem}
 .app{display:grid;grid-template-columns:4.5rem minmax(0,1fr);gap:1.25rem;padding:1.625rem 0;border-bottom:1px solid var(--soft);align-items:start}
 .app .btn{margin-top:0.875rem}
@@ -141,14 +133,12 @@ dialog::backdrop{background:rgba(5,5,6,.82)}
 .app h3 a:hover,.upd a:hover,.h1 a:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:0.25rem}
 .upd{display:grid;grid-template-columns:4rem 2rem minmax(0,1fr) auto;gap:1rem;align-items:center;padding:0.875rem 0;border-bottom:1px solid var(--soft)}
 .upd p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.start{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:4rem;padding-top:1.5rem}
-.start.one{grid-template-columns:minmax(0,1fr)}
 .name{font-weight:500}
 .plate{background:var(--t0);padding:0.1875rem}
-.line{display:grid;grid-template-columns:2.5rem minmax(0,1fr) auto;gap:1rem;align-items:center;min-height:4.375rem;border-bottom:1px solid var(--soft)}
+.line{display:grid;grid-template-columns:2.5rem minmax(0,1fr) auto;gap:1rem;align-items:center;min-height:4.375rem;padding:0.5rem 0;border-bottom:1px solid var(--soft)}
 .line .name a:hover{text-decoration:underline;text-underline-offset:0.25rem}
-.sites{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0.25rem;padding-top:0.75rem;margin:0 -0.5rem}
-.site{display:grid;justify-items:center;align-content:start;gap:0.625rem;height:100%;min-height:6.75rem;padding:0.75rem 0.5rem;text-align:center}
+.sites{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:0.25rem;padding-top:0.75rem;margin:0 -0.5rem}
+.site{display:grid;justify-items:center;align-content:start;gap:0.625rem;height:100%;padding:0.75rem 0.25rem;text-align:center}
 .site:hover{background:var(--bg2)}
 .site .what,.site .name{display:block;max-width:100%}
 .site .name{line-height:1.3;font-size:0.9375rem}
@@ -176,7 +166,6 @@ dialog::backdrop{background:rgba(5,5,6,.82)}
 .act{text-align:right;max-width:21.25rem}
 .act .meta{margin-top:0.625rem}
 .why{border:1px solid var(--line);padding:1rem 1.125rem;text-align:left}
-.started{margin-top:2rem;padding:1.375rem 1.5rem;display:grid;gap:0.75rem}
 .install{margin-top:2rem;border-top:1px solid var(--soft);padding-top:1.25rem;max-width:53.75rem}
 .install p code{font-size:0.875em;font-family:var(--mono)}
 .install label{display:flex;gap:0.875rem;margin-top:0.875rem;align-items:flex-start;cursor:pointer}
@@ -347,9 +336,7 @@ a.res:focus-visible:before{content:"";position:absolute;left:0;top:0;bottom:0;wi
 .foot:before{left:1.75rem;right:1.75rem}
 .top{gap:1.5rem}
 .nav{gap:1.25rem}
-.hero{grid-template-columns:17.5rem minmax(0,1fr);gap:2rem}
 .apps,.sites.full{grid-template-columns:repeat(2,minmax(0,1fr))}
-.start{gap:2.5rem}
 .body2{grid-template-columns:minmax(0,1fr) 20rem;gap:2.5rem}
 .sr{grid-template-columns:minmax(0,1fr) 20rem;gap:2.25rem}
 .prev{padding-left:1.75rem}
@@ -360,11 +347,13 @@ a.res:focus-visible:before{content:"";position:absolute;left:0;top:0;bottom:0;wi
 .searching{grid-column:1/-1;grid-row:2;max-width:none}
 .sr{grid-template-columns:minmax(0,1fr)}
 .prev{display:none}
-.body2,.settings,.start{grid-template-columns:minmax(0,1fr)}
-.featrow{flex-wrap:wrap}
-.featrow .get{width:100%}
+.body2,.settings,.below{grid-template-columns:minmax(0,1fr)}
 .apps.two-wide{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){
+.sites{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tiles{grid-template-columns:minmax(0,1fr)}
+.front .big{width:11rem;height:11rem;margin:0}
+.block .head{flex-wrap:wrap;gap:0.25rem 1.25rem}
 .wrap{padding-left:1.25rem;padding-right:1.25rem}
 .foot:before{left:1.25rem;right:1.25rem}
 .nav{gap:1rem;font-size:0.875rem}
@@ -372,11 +361,7 @@ a.res:focus-visible:before{content:"";position:absolute;left:0;top:0;bottom:0;wi
 .bar kbd,.drop kbd{display:none}
 .word{font-size:1.875rem}
 .head .h1{font-size:2.625rem}
-.hero,.art,.apps,.sites.full{grid-template-columns:minmax(0,1fr)}
-.hero{gap:1.75rem}
-.herol{display:grid;grid-template-columns:8.25rem minmax(0,1fr);gap:1.125rem;align-items:center}
-.shot{aspect-ratio:1.5}
-.featrow{padding:1.125rem}
+.art,.apps,.sites.full{grid-template-columns:minmax(0,1fr)}
 .sec{padding-top:3.25rem}
 .upd{grid-template-columns:2rem minmax(0,1fr) auto}
 .upd time{display:none}

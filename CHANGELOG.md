@@ -2,7 +2,7 @@
 
 ## 0.1.2 (2026-12-23)
 
-- The home page starts with the three things Mote is for: a large search box, shortcuts to all your websites, and downloads for the device you're on.
+- The home page is now a start page: Mote, the search box, shortcuts to all your websites, and downloads for the device you're on.
 - Services are now called websites. Each one shows its own icon, which your server fetches from the website itself, and opens with one click.
 - `icon` in services.ini sets another picture for a website.
 - Everything is a size smaller on computers, handhelds and TVs, so more fits on the screen. Phones and tablets stay as they were.

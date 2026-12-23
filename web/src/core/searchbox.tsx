@@ -13,8 +13,8 @@ import { Icon, SiteIcon } from "./ui";
 const TITLES = 5;
 interface Option { id: string; open: () => void; row: JSX.Element }
 
-/** The search box on every page. On the results page it changes the results in place, and elsewhere it opens a short list. */
-export function SearchBox({ still }: { still: boolean }): JSX.Element {
+/** The search box on every page. On the home page Mote stands above it instead of inside. On the results page it changes the results in place, and elsewhere it opens a short list. */
+export function SearchBox({ still, mascot }: { still: boolean; mascot: boolean }): JSX.Element {
   const address = useAddress(), results = address.pathname === "/search", asked = results ? address.searchParams.get("q") ?? "" : "";
   const [text, setText] = useState(asked);
   const [open, setOpen] = useState(false);
@@ -116,7 +116,7 @@ export function SearchBox({ still }: { still: boolean }): JSX.Element {
   return (
     <div class="searching" ref={box} role="search" onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) { setOpen(false); setAwake(false); if (moteState() === "listen") setMote("idle"); } }}>
       <div class="bar" onClick={() => input.current?.focus()}>
-        <Mote grid={17} still={still} />
+        {mascot && <Mote grid={17} still={still} />}
         <input
           ref={input} type="text" inputMode="search" enterKeyHint="search" role="combobox" aria-label="Search everything" aria-expanded={shown} aria-controls="suggestions" aria-autocomplete="list"
           aria-activedescendant={current ? `o-${active}` : undefined} placeholder="Search everything" value={text} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellcheck={false}

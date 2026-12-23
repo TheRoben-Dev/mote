@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { time } from "../core/format";
-import { useMoteState } from "../core/mote";
+import { Mote, useMoteState } from "../core/mote";
 import { A, takeLanding, useAddress } from "../core/router";
 import { SearchBox } from "../core/searchbox";
 import { catalogue, useCatalogue, useOffline } from "../core/store";
@@ -44,13 +44,15 @@ export function Shell(): JSX.Element {
   useEffect(() => onUpdate(() => setNewer(true)), []);
   // After a link, the focus goes to the new page, so a keyboard or a screen reader continues there.
   useEffect(() => { if (takeLanding() && url.pathname !== "/search" && !document.activeElement?.closest("[role=search]")) main.current?.focus({ preventScroll: true }); }, [url.pathname]);
+  const front = url.pathname === "/";
   const reading = /^\/(read|docs)\//.test(url.pathname);
   return (
     <>
       <a class="skip" href="#main">Skip to content</a>
-      <header class={url.pathname === "/" ? "wrap top front" : "wrap top"}>
+      <header class={front ? "wrap top front" : "wrap top"}>
         <A class="word" to="/" aria-label="Mote, home">Mote</A>
-        <SearchBox still={reading} />
+        {front && <Mote grid={45} class="big" />}
+        <SearchBox still={reading} mascot={!front} />
         <nav class="nav" aria-label="Main">
           {NAV.map(([to, name]) => <A key={to} to={to} aria-current={url.pathname === to || (to === "/apps" && url.pathname.startsWith("/app/")) ? "page" : undefined}>{name}</A>)}
         </nav>

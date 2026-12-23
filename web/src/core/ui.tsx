@@ -169,7 +169,7 @@ export function AppLine({ app }: { app: App }): JSX.Element {
   return (
     <li class="line">
       <Icon app={app} size={40} />
-      <div><p class="name"><A to={`/app/${app.id}`}>{app.name}</A></p><p class="mono meta">{meta(app, on, services)}</p></div>
+      <div><h3 class="name"><A to={`/app/${app.id}`}>{app.name}</A></h3><p class="mono meta">{meta(app, on, services)}</p></div>
       <MainButton app={app} on={on} />
     </li>
   );
