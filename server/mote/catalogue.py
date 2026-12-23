@@ -126,7 +126,7 @@ def entry(
             folder = r.raw["url"].split("/releases/")[0] + "/blob/HEAD/"
             history.append({
                 "version": str(r.version), "line": line.label, "date": r.raw["at"], "test": r.test, "url": None if gone else r.raw["url"],
-                "notes": render(r.raw["body"], folder), "headline": headline(r.raw["body"]), "files": files_of(app, r, mirrored),
+                "notes": render(r.raw["body"], folder, 3), "headline": headline(r.raw["body"]), "files": files_of(app, r, mirrored),
                 "current": current is not None and r.version == current.version,
             })
     history.sort(key=lambda h: h["date"], reverse=True)

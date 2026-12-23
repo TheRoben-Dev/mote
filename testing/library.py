@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """Makes a small Wikipedia: a ZIM file whose pages have the markup of real ones, with everything the reader has to handle.
 
     python testing/library.py OUT.zim [--edition 2026-06] [--articles 12] [--no-index]

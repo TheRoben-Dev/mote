@@ -141,3 +141,13 @@ def test_services(shop: Any) -> None:
     found = web(shop).get("/api/services").json()
     text = str(found)
     assert "https://plex.test" in text and "unknown" in text and "127.0.0.1" not in text
+
+
+def test_the_short_address_fits_the_device(shop: Any) -> None:
+    def name(agent: str, query: str = "") -> str:
+        with web(shop) as client:
+            return client.get(f"/d/nightgrid{query}", headers={"user-agent": agent}, follow_redirects=False).headers["location"].rsplit("/", 1)[1]
+
+    assert name("Mozilla/5.0 (Windows NT 10.0; Win64; x64)").endswith(".exe")
+    assert name("Mozilla/5.0 (X11; Linux x86_64)").endswith((".AppImage", ".deb", ".rpm"))
+    assert name("Mozilla/5.0 (X11; Linux x86_64)", "?for=macos").endswith(".dmg")

@@ -290,7 +290,7 @@ def test_an_article_is_rebuilt_without_anything_of_its_own(room: Any) -> None:
         assert 'href="/read/wikipedia-en/Ice#Physical_properties"' in html
         assert 'href="/read/wikipedia-en/Ice%3A_A_Memoir"' in html
         assert 'class="ext"' in html and 'rel="noopener noreferrer"' in html
-        assert '<sup class="ref"><a href="#cite_note-1"' in html and 'id="cite_note-1"' in page["references"]
+        assert 'class="ref"' in html and '<a href="#cite_note-1"' in html and 'id="cite_note-1"' in page["references"]
         assert page["live"] == "https://en.wikipedia.org/wiki/Glacier" and page["edition"] == "2026-05" and page["license"]["name"].startswith("CC BY-SA")
         source = html.split('src="')[1].split('"')[0]
         picture = c.get(source)

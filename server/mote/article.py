@@ -71,6 +71,9 @@ def parse(content: bytes) -> tuple[str, HtmlElement]:
             continue
         if el.tag in DROP or el.tag == "h1" or _classes(el) & DROP_CLASSES or el.get("id") in DROP_IDS:
             _drop(el)
+    # The file's own footer. The reader shows the source and the license itself.
+    for el in body.xpath(".//div[starts-with(normalize-space(.), 'This article is issued from')]"):
+        _drop(el)
     return title, body
 
 
@@ -89,6 +92,7 @@ def _plain(p: HtmlElement) -> str:
     text = _text(copy)
     text = re.sub(r"\[\s*(\d+|[a-z]|note \d+|citation needed|update)\s*\]", "", text)
     text = re.sub(r"\(\s*[;,]?\s*\)|\(\s*[;,]\s*", lambda m: "(" if m[0].rstrip()[-1] != ")" else "", text)
+    text = re.sub(r"\b[A-Z]\w+(?: [a-z]+)? pronunciation:\s*(?=[,;)])[,;]?\s*", "", text)
     text = re.sub(r"\s*\((?:\s*(?:US|UK|also|or|[A-Z][a-z]+)\s*:?\s*[;,]?)*:\s*[;,]?\s*\)", "", text)
     return re.sub(r"\s+([,.;:)])", r"\1", re.sub(r"\s+", " ", text)).strip()
 
@@ -104,11 +108,11 @@ def lead(body: HtmlElement, limit: int = 320) -> str:
     for p in _paragraphs(body):
         text = _plain(p)
         if len(text) > 40:
-            return _fit(sentences(text), limit)
+            return fit(sentences(text), limit)
     return ""
 
 
-def _fit(parts: list[str], limit: int) -> str:
+def fit(parts: list[str], limit: int) -> str:
     out = parts[0]
     for part in parts[1:]:
         if len(out) + len(part) + 1 > limit:
@@ -132,7 +136,7 @@ def excerpt(body: HtmlElement, words: list[str], limit: int = 280) -> str:
             hits = sum(bool(s.search(part)) for s in stems)
             score = hits - number * 0.01 - i * 0.002
             if hits and score > best[0]:
-                best = (score, _fit(parts[i:], limit))
+                best = (score, fit(parts[i:], limit))
     return best[1] or lead(body, limit)
 
 
@@ -198,6 +202,17 @@ def _links(root: HtmlElement, base: str, page_root: str) -> None:
             a.set("href", f"{page_root}/{quote(path)}" + (f"#{quote(unquote(fragment))}" if fragment else ""))
         else:
             a.drop_tag()
+
+
+def _stacks(root: HtmlElement) -> None:
+    """Formulas such as SF₆ put a raised and a lowered part on two lines of their own. In running text they belong on one."""
+    for br in list(root.iter("br")):
+        parent = br.getparent()
+        if parent is not None and parent.tag == "span" and {"sup", "sub"} <= {c.tag for c in parent}:
+            br.drop_tag()
+    for el in list(root.iter("sup", "sub")):
+        if not _text(el) and not el.xpath(".//img"):
+            _drop(el)
 
 
 def _tidy(root: HtmlElement) -> None:
@@ -300,6 +315,7 @@ def rebuild(content: bytes, path: str, page_root: str, file_root: str) -> dict[s
     _empty_sections(body)
     toc = _headings(body)
     _links(body, path, page_root)
+    _stacks(body)
     _tidy(body)
     markup = "".join([body.text or "", *(html.tostring(el, encoding="unicode") for el in body.iterchildren())])
     refs = ""
@@ -320,7 +336,7 @@ def preview(content: bytes) -> dict[str, Any]:
     for p in _paragraphs(body):
         text = _plain(p)
         if len(text) > 40:
-            paragraphs.append(_fit(sentences(text), 700))
+            paragraphs.append(fit(sentences(text), 700))
         if len(paragraphs) == 2:
             break
     toc = [t["title"] for t in _headings(body) if t["level"] == 2 and t["title"] not in APPENDIX]

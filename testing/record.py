@@ -16,9 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
-from PIL import Image  # noqa: E402
-
-from mote.manifest import load_apps  # noqa: E402
+from mote.manifest import load_apps
+from PIL import Image
 
 OUT = ROOT / "testing/recorded"
 NOTES = 25  # Releases per repo that keep their full notes. Older ones keep the first lines.

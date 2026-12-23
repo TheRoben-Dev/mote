@@ -193,6 +193,11 @@ def create_app(config: Config | None = None) -> Starlette:
         app = next((a for a in value["apps"] if a["id"] == request.path_params["app"]), None)
         wanted = request.query_params.get("for")
         files = [f for ln in (app["lines"] if app else []) for f in ln["files"] if not f["extra"] and wanted in (None, f["platform"])]
+        # The device's own file first, where there is one. Android comes before Linux, because Android browsers name both.
+        agent = request.headers.get("user-agent", "").lower()
+        words = {"tizen": "tizen", "android": "androidtv", "windows": "windows", "mac os": "macos", "linux": "linux"}
+        own = next((p for word, p in words.items() if word in agent), None)
+        files.sort(key=lambda f: f["platform"] != own)
         if not files:
             return problem("not_found", 404)
         return RedirectResponse(files[0]["url"] or files[0]["github"], 302, {"Cache-Control": "no-store"})

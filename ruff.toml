@@ -1,0 +1,4 @@
+extend = "server/pyproject.toml"
+[lint.per-file-ignores]
+"testing/library.py" = ["E501"]
+"testing/*.py" = ["E402"]

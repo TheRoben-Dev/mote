@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from .article import fit, sentences
 from .config import Config
 from .files import read_json
 from .manifest import load_apps
@@ -53,6 +54,8 @@ def build(config: Config) -> int:
                 continue
             title = title_of(doc["text"], doc["path"], apps[doc["app"]].name)
             for part, (heading, body) in enumerate(sections(doc["text"])):
+                if part and len(body) < 30:
+                    continue  # "See LICENSE." is no answer to anything.
                 con.execute("INSERT INTO docs VALUES (?, ?, ?, ?, ?, ?)", (title, heading, body, doc["app"], doc["path"], part))
                 count += 1
         con.commit()
@@ -74,6 +77,17 @@ def _open(config: Config) -> sqlite3.Connection:
     return con
 
 
+def excerpt(body: str, words: list[str], limit: int = 260) -> str:
+    """Whole sentences from the one that matches best, with marks around the words."""
+    parts = sentences(re.sub(r"\s+", " ", body).strip())
+    if not parts:
+        return ""
+    # Only the last word is matched by its start, the way the index was asked.
+    pattern = re.compile("|".join([rf"\b{re.escape(w)}\b" for w in words[:-1]] + [rf"\b{re.escape(words[-1])}\w*"]), re.I)
+    scores = [len({m.casefold() for m in pattern.findall(p)}) for p in parts]
+    return pattern.sub(lambda m: f"{MARK}{m[0]}{END}", fit(parts[scores.index(max(scores)):], limit))
+
+
 def search(config: Config, text: str, offset: int, limit: int) -> tuple[int, list[dict[str, Any]]]:
     query = match_query(text)
     if not query or not index_path(config).exists():
@@ -82,17 +96,17 @@ def search(config: Config, text: str, offset: int, limit: int) -> tuple[int, lis
     try:
         # One result per document: its best section.
         rows = con.execute(
-            "SELECT title, heading, app, path, part, snippet(docs, 2, ?, ?, '…', 40) AS excerpt, bm25(docs, 8.0, 4.0, 1.0) AS score"
-            " FROM docs WHERE docs MATCH ? ORDER BY score LIMIT 2000", (MARK, END, query),
+            "SELECT title, heading, app, path, part, body, bm25(docs, 8.0, 4.0, 1.0) AS score FROM docs WHERE docs MATCH ? ORDER BY score LIMIT 2000",
+            (query,),
         ).fetchall()
     finally:
         con.close()
     best: dict[tuple[str, str], sqlite3.Row] = {}
     for row in rows:
         best.setdefault((row["app"], row["path"]), row)
-    found = list(best.values())
+    found, words = list(best.values()), re.findall(r"\w+", text.casefold())
     return len(found), [
-        {"title": r["title"], "heading": r["heading"], "app": r["app"], "path": r["path"], "part": r["part"], "excerpt": r["excerpt"]}
+        {"title": r["title"], "heading": r["heading"], "app": r["app"], "path": r["path"], "part": r["part"], "excerpt": excerpt(r["body"], words)}
         for r in found[offset:offset + limit]
     ]
 

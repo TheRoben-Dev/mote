@@ -123,9 +123,12 @@ class Libraries:
         out = []
         for lib in self.shelf:
             _, book, _ = self._find(lib.id)
-            found = await self._titles(book, text, count)
+            found, exact = await asyncio.gather(self._titles(book, text, count), self._exact(book, text))
+            if exact and not any(t["path"] == exact[0] or same(t["title"], text) for t in found):
+                title, _ = await asyncio.to_thread(article.parse, exact[1])
+                found = [{"title": title or exact[0].replace("_", " "), "path": exact[0]}, *found[:count - 1]]
             # An exact title first, then shorter ones. Kiwix sorts by its own idea of a match.
-            found.sort(key=lambda t: (not same(t["title"], text), not t["title"].casefold().startswith(text.casefold())))
+            found.sort(key=lambda t: (not same(t["title"], text), not (exact and t["path"] == exact[0]), not t["title"].casefold().startswith(text.casefold())))
             out += [{**t, "library": lib.id, "name": lib.name} for t in found]
         return out
 
@@ -166,17 +169,32 @@ class Libraries:
 
     async def _best(self, lib: Library, book: str, text: str) -> dict[str, Any] | None:
         """The article whose title is what was typed, with its opening lines."""
-        try:
-            titles = await self._titles(book, text, 10)
-            exact = next((t for t in titles if same(t["title"], text)), None)
-            if exact is None:
-                return None
-            path, content = await self._page(book, exact["path"])
-            page = await asyncio.to_thread(article.preview, content)
-        except LibraryError:
+        found = await self._exact(book, text)
+        if found is None:
             return None
+        path, content = found
+        page = await asyncio.to_thread(article.preview, content)
         opening = page["paragraphs"][0] if page["paragraphs"] else ""
-        return {"library": lib.id, "title": page["title"] or exact["title"], "path": path, "lead": opening}
+        return {"library": lib.id, "title": page["title"] or path.replace("_", " "), "path": path, "lead": opening}
+
+    async def _exact(self, book: str, text: str) -> tuple[str, bytes] | None:
+        """Asks for the article by name. Kiwix's suggestions can leave the exact title out when many others contain the same word."""
+        words = " ".join(text.split())
+        small = {"a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
+        titled = " ".join(w if w in small and i else w[:1].upper() + w[1:] for i, w in enumerate(words.split(" ")))
+        for name in dict.fromkeys((words[:1].upper() + words[1:], titled, words[:1].upper() + words[1:].lower())):
+            try:
+                return await self._page(book, name.replace(" ", "_"))
+            except LibraryError as error:
+                if error.status != 404:
+                    return None
+        try:
+            for title in await self._titles(book, text, 10):
+                if same(title["title"], text):
+                    return await self._page(book, title["path"])
+        except LibraryError:
+            pass
+        return None
 
     async def _excerpts(self, book: str, paths: list[str], words: list[str]) -> dict[str, str]:
         """Reads the articles themselves, because Kiwix's excerpts run through tables and stop in the middle of sentences."""

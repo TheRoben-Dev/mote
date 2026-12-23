@@ -1,0 +1,34 @@
+{
+  "name": "mote-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc && tsc -p tsconfig.sw.json",
+    "lint": "eslint --max-warnings 0 src tests e2e screenshots",
+    "test": "vitest run",
+    "e2e": "npm run -s build && playwright test --trace off",
+    "screenshots": "npm run -s build && playwright test -c screenshots.config.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.2.8",
+    "@fontsource-variable/jetbrains-mono": "^5.2.8",
+    "@fontsource/instrument-serif": "^5.2.8",
+    "preact": "^11.3.0",
+    "uqr": "^0.1.2"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.63.0",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

@@ -13,18 +13,29 @@ from markdown_it import MarkdownIt
 _md = MarkdownIt("commonmark", {"html": True, "linkify": False}).enable(["table", "strikethrough"])
 TAGS = {
     "p", "br", "hr", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "strong", "b", "em", "i", "s", "del", "code", "pre", "kbd", "blockquote",
-    "table", "thead", "tbody", "tr", "th", "td", "a", "sub", "sup", "details", "summary",
+    "h1", "table", "thead", "tbody", "tr", "th", "td", "a", "sub", "sup", "details", "summary",
 }
 
 
-def _shift(match: re.Match[str]) -> str:
-    return f"<{match[1]}h{min(6, int(match[2]) + 1)}"
+def _outline(html: str, top: int) -> str:
+    """Headings start at `top` and never skip a level, whatever the author wrote."""
+    above: list[int] = []
+
+    def level(match: re.Match[str]) -> str:
+        if not match[1]:
+            here = int(match[2])
+            while above and above[-1] >= here:
+                above.pop()
+            above.append(here)
+        return f"<{match[1]}h{min(6, top + len(above) - 1)}"
+
+    return re.sub(r"<(/?)h([1-6])\b", level, html)
 
 
-def render(text: str, base: str | None = None) -> str:
+def render(text: str, base: str | None = None, top: int = 2) -> str:
     """`base` is the folder on GitHub that relative links start from. Pictures are left out: the page may only load its own."""
     text = re.sub(r"^(>\s*)\[!(\w+)\]\s*$", lambda m: f"{m[1]}**{m[2].capitalize()}**\n{m[1]}", text, flags=re.M)
-    html = re.sub(r"<(/?)h([1-6])\b", _shift, _md.render(text))
+    html = _md.render(text)
 
     def link(tag: str, name: str, value: str) -> str | None:
         if name != "href":
@@ -44,7 +55,9 @@ def render(text: str, base: str | None = None) -> str:
     )
     clean = re.sub(r"<a(?![^>]*href)[^>]*>(.*?)</a>", r"\1", clean, flags=re.S)
     clean = re.sub(r"<a [^>]*>\s*</a>", "", clean)
-    return re.sub(r"<(p|li|h[2-6])>\s*</\1>\s*", "", clean).strip()
+    clean = re.sub(r"<(p|li|h[1-6])>\s*</\1>\s*", "", clean)
+    # Long lines scroll sideways, which has to work from the keyboard too.
+    return _outline(clean, top).replace("<pre>", '<pre tabindex="0">').strip()
 
 
 def plain(html: str) -> str:
@@ -61,6 +74,8 @@ def headline(body: str, limit: int = 90) -> str:
         text = plain(bold[1] if bold and len(plain(bold[1])) > 12 else block)
         if len(text) < 6 or re.match(r"(sha-?256|full changelog|download|install|extract|test build)\b", text, re.I):
             continue
+        if re.fullmatch(r"(steam ?deck|steamos|linux|mac(os)?|windows|rog ally|android( tv)?|samsung tv|and|[/,&:.\s])+", text, re.I):
+            continue  # The name of a section, not news.
         text = re.sub(r"^(New|Fixed|Also): ", "", text)
         text = text[:1].upper() + text[1:]
         sentence = re.split(r"(?<=[.!?:])\s", text, maxsplit=1)[0].rstrip(".:")
