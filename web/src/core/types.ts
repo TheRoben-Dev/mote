@@ -27,7 +27,7 @@ export interface AppPage {
 }
 export interface Service {
   id: string; name: string; open: string; group: "mine" | "other"; text: string; checked: boolean; app: string | null;
-  state: "up" | "down" | "unknown"; at: string | null; since: string | null; why: string | null; ms: number | null;
+  state: "up" | "down" | "unknown"; at: string | null; since: string | null; why: string | null; ms: number | null; icon: string | null;
 }
 export interface Update { app: string; version: string; line: string | null; date: string; test: boolean; headline: string }
 export interface Title { title: string; path: string; library: string; name?: string }

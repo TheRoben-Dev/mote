@@ -1,11 +1,11 @@
 # Mote
 
-A self-hosted home for my apps, my services and an offline Wikipedia. It runs on one Ubuntu server, and only on a tailnet.
+A self-hosted home for my apps, my websites and an offline Wikipedia. It runs on one Ubuntu server, and only on a tailnet.
 
 - **Apps.** Every app I make, for the device you're on, with older versions, release notes and one-line installs for Linux. New releases
   on GitHub show up by themselves. Their files are kept on the server, so downloads work when GitHub doesn't.
-- **Services.** What runs on the network, whether it's up, and a button to open it.
-- **Search.** One box for apps, services, my own documents and the full text of the English Wikipedia, with a reader made for it.
+- **Websites.** Shortcuts to everything that runs on the network, each with its own icon, and whether it's up.
+- **Search.** One box for apps, websites, my own documents and the full text of the English Wikipedia, with a reader made for it.
 - **No looking after.** It updates itself, and goes back to the old version when a new one doesn't work.
 
 Mote is also the small figure in the search box. It listens while you type, and closes up when it has found something.

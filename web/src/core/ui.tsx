@@ -5,6 +5,7 @@ import { DEVICES, chooseDevice, downloaded, offer, runsOn, type Device } from ".
 import * as format from "./format";
 import { A } from "./router";
 import { useCatalogue, useDevice, useServices } from "./store";
+import { address } from "./match";
 import type { App, AppFile, Service } from "./types";
 
 export function useTitle(title: string | null): void {
@@ -113,12 +114,63 @@ export function AppRow({ app }: { app: App }): JSX.Element {
     </li>
   );
 }
-export function ServiceRow({ service }: { service: Service }): JSX.Element {
+/** A dark icon on Mote's black page can't be seen, so it gets a light square behind it. */
+function tooDark(img: HTMLImageElement): boolean {
+  const canvas = document.createElement("canvas"), side = 24;
+  canvas.width = canvas.height = side;
+  const paint = canvas.getContext("2d", { willReadFrequently: true });
+  if (!paint) return false;
+  paint.drawImage(img, 0, 0, side, side);
+  const dots = paint.getImageData(0, 0, side, side).data;
+  let light = 0, solid = 0;
+  for (let i = 0; i < dots.length; i += 4) {
+    const alpha = dots[i + 3]! / 255;
+    solid += alpha;
+    light += alpha * (0.2126 * dots[i]! + 0.7152 * dots[i + 1]! + 0.0722 * dots[i + 2]!);
+  }
+  return solid > 0 && light / solid < 48;
+}
+
+/** The website's own icon, or the icon of the app it belongs to. */
+export function SiteIcon({ service, size }: { service: Service; size: number }): JSX.Element {
+  const app = useCatalogue()?.apps.find((a) => a.id === service.app);
+  const [broken, setBroken] = useState<string | null>(null), [dark, setDark] = useState(false);
+  if (!service.icon || service.icon === broken) return <Icon app={{ name: service.name, icon: app?.icon ?? null }} size={size} />;
+  const side = `${size / 16}rem`;
+  return <img class={dark ? "icon plate" : "icon"} src={service.icon} alt="" width={size} height={size} style={{ width: side, height: side }}
+    onLoad={(e) => setDark(tooDark(e.currentTarget))} onError={() => setBroken(service.icon)} />;
+}
+
+/** Shortcuts to the websites on the network. Whether one is up comes second, and never takes the link away. */
+export function Sites({ services, full = false }: { services: Service[]; full?: boolean }): JSX.Element {
   return (
-    <li class="sv">
-      <div><p>{service.name}</p><p class="mono">{lastCheck(service)}</p></div>
-      <Status service={service} />
-      <OpenLink service={service} />
+    <ul class={full ? "sites full" : "sites"}>
+      {services.map((s) => (
+        <li key={s.id}>
+          <a class="site" href={s.open} target="_blank" rel="noopener">
+            <SiteIcon service={s} size={full ? 48 : 40} />
+            <span class="what">
+              <span class="name">{s.name}</span>
+              <span class={full ? "mono addr" : "say"}><span class="say">, </span>{address(s)}</span>
+              {full && s.text && <span class="sub">{s.text}</span>}
+              <span class={full || s.state === "down" ? "state" : "say"}><span class="say">, </span><Status service={s} />{full && <span class="mono">{lastCheck(s)}</span>}</span>
+              <span class="say">, opens in a new tab</span>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One line for an app, with its download. */
+export function AppLine({ app }: { app: App }): JSX.Element {
+  const on = useDevice(), services = useServices() ?? [];
+  return (
+    <li class="line">
+      <Icon app={app} size={40} />
+      <div><h3 class="name"><A to={`/app/${app.id}`}>{app.name}</A></h3><p class="mono meta">{meta(app, on, services)}</p></div>
+      <MainButton app={app} on={on} />
     </li>
   );
 }

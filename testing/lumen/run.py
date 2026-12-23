@@ -231,6 +231,7 @@ SERVICES = """
 [up]
 name = Up
 open = http://up.test
+icon = http://127.0.0.1:9001/icon.svg
 check = http://127.0.0.1:9001/
 [login]
 name = Needs a login
@@ -260,6 +261,8 @@ FAKE_SERVICE = """
 import http.server
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/icon.svg":
+            self.send_response(200); self.end_headers(); self.wfile.write(b"<svg xmlns='http://www.w3.org/2000/svg'/>"); return
         code = {"/login": 401, "/broken": 503}.get(self.path, 302)
         self.send_response(code); self.send_header("Location", "http://127.0.0.1:9002/"); self.end_headers()
 http.server.HTTPServer(("127.0.0.1", 9001), H).serve_forever()
@@ -325,11 +328,14 @@ def services() -> None:
     }, found
     assert found["down"]["why"] == "Connection refused" and "503" in found["broken"]["why"], found
     assert not any("127.0.0.1" in json.dumps(s) for s in found.values()), "the page shows a health-check address"
+    icon = found["up"]["icon"]
+    assert icon and "<svg" in bash(f"curl -sf http://127.0.0.1:8430{icon}"), found["up"]
+    assert found["down"]["icon"] is None, found["down"]
     since = found["down"]["since"]
     time.sleep(1.1)
     box("systemctl", "start", "mote-probe.service")
     assert {s["id"]: s for s in api("GET", "/api/services")[1]["services"]}["down"]["since"] == since
-    ok("service checks: up, login page, refused, error 503, unreachable, unknown name and no check")
+    ok("service checks: up, login page, refused, error 503, unreachable, unknown name and no check, and a website's icon")
 
 
 def library() -> None:

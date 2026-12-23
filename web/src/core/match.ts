@@ -39,4 +39,6 @@ function rank<T extends { name: string }>(items: T[], query: string, of: (item: 
 
 export const findApps = (apps: App[], query: string, categories: Record<string, string>): Match<App>[] =>
   rank(apps, query, (a) => [[a.name, ...a.aliases], `${a.tagline} ${categories[a.category] ?? ""}`]);
-export const findServices = (services: Service[], query: string): Match<Service>[] => rank(services, query, (s) => [[s.name], s.text]);
+/** A website's address the way people read it: without https:// and a slash at the end. */
+export const address = (s: Service): string => s.open.replace(/^https?:\/\//, "").replace(/\/$/, "");
+export const findServices = (services: Service[], query: string): Match<Service>[] => rank(services, query, (s) => [[s.name], `${s.text} ${address(s)}`]);

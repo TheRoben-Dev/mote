@@ -150,9 +150,10 @@ class Libraries:
             raise LibraryError("library_offline", 503)
         try:
             tree = etree.fromstring(response.content, etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False))
-        except etree.XMLSyntaxError:
+            total = int((tree.findtext(".//{*}totalResults") or "0").replace(",", ""))  # Kiwix writes 12,345.
+        except (etree.XMLSyntaxError, ValueError):
+            log.error("kiwix-serve's /search has changed its answer")
             raise LibraryError("library_changed", 502) from None
-        total = int(tree.findtext(".//{*}totalResults") or 0)
         found = []
         for item in tree.iter("item"):
             path = unquote(urlsplit(item.findtext("link") or "").path).partition(f"/content/{book}/")[2]

@@ -2,7 +2,7 @@ import { test } from "@playwright/test";
 
 const SIZES = { phone: [390, 844, 3], handheld: [1280, 800, 1], laptop: [1440, 900, 2], tv: [3840, 2160, 1] } as const;
 const PAGES = {
-  home: "/", apps: "/apps", app: "/app/nightgrid", "linux-app": "/app/lightcone", "tv-app": "/app/lightcone-tv", plugins: "/app/library-hub", services: "/services", updates: "/updates", settings: "/settings",
+  home: "/", apps: "/apps", app: "/app/nightgrid", "linux-app": "/app/lightcone", "tv-app": "/app/lightcone-tv", plugins: "/app/library-hub", websites: "/websites", updates: "/updates", settings: "/settings",
   "search-app": "/search?q=lightcone", "search-article": "/search?q=glacier", "search-nothing": "/search?q=qqqqzzz", article: "/read/wikipedia-en/Glacier", docs: "/docs/trailnet/README.md", mote: "/mote",
 };
 const DEVICE = { phone: "phone", handheld: "steamdeck", laptop: "mac", tv: "linux" };

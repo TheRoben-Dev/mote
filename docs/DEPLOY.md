@@ -63,6 +63,10 @@ Tailscale Serve. A certificate for a name that only resolves inside the tailnet 
 
 If Caddy uses the host's network, leave `MOTE_PROXY_NETWORK` empty and use `reverse_proxy 127.0.0.1:8430`.
 
+Caddy and Tailscale Serve can't share a port. If `tailscale serve status` shows anything on port 443, Tailscale answers there for every
+device on the tailnet and rejects Caddy's names with a TLS error, while a test on the server itself still reaches Caddy. Move that service to
+Caddy or to another port, and always test from another device.
+
 ### Tailscale Serve
 
 ```sh
@@ -78,17 +82,21 @@ curl -m 5 http://<LAN address>:8430/health                        # from another
 curl -m 5 -k --resolve mote.example.com:443:<LAN address> https://mote.example.com/health      # refused, with Caddy
 ```
 
-## Services
+## Websites
 
-`/etc/mote/services.ini` lists what the Services page shows. The file explains itself, and changes show up within a minute.
+`/etc/mote/services.ini` lists the websites on the home page and on the Websites page. The file explains itself, and changes show up within a minute.
 
-Each service has two addresses. `open` is where the button goes. `check` is what the server asks once a minute, and the page never shows it.
+Each one has two addresses. `open` is where its shortcut goes. `check` is what the server asks once a minute, and the page never shows it.
 The checks don't run in a container, because a container can't reach services on `127.0.0.1`. A systemd timer runs `motectl probe` on the
 server, and Mote reads its results from a file.
 
 Any answer below 500 means up, so a login page counts. A refused connection, no answer within 8 seconds or an error of 500 and up means down.
 Unknown means that nothing could be learned: no check, a name that can't be looked up, a certificate that isn't valid, or a last check more
-than five minutes ago. The Open button is always there.
+than five minutes ago. The shortcut always works.
+
+The same command fetches each website's own icon, the one a browser shows in its tab, and looks again once a week. It asks only that website
+and nothing on the internet, and keeps the file only if it really is a picture. If an icon isn't found or doesn't look good, set `icon` to
+the address of another picture, or to the path of one on the server.
 
 ## The library
 

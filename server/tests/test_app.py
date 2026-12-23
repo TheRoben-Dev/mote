@@ -143,6 +143,18 @@ def test_services(shop: Any) -> None:
     assert "https://plex.test" in text and "unknown" in text and "127.0.0.1" not in text
 
 
+def test_a_website_icon_can_do_no_harm(shop: Any) -> None:
+    write_bytes(shop.config.etc / "services.ini", b"[plex]\nopen=https://plex.test\n")
+    name = "0" * 32 + ".svg"
+    write_bytes(shop.config.status / "icons" / name, b"<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>")
+    write_json(shop.config.status / "icons.json", {"plex": {"file": name}})
+    with web(shop) as client:
+        icon = client.get("/api/services").json()["services"][0]["icon"]
+        found = client.get(icon)
+        assert found.headers["content-type"] == "image/svg+xml" and "sandbox" in found.headers["content-security-policy"]
+        assert client.get("/site-icons/icons.json").status_code == 404
+
+
 def test_the_short_address_fits_the_device(shop: Any) -> None:
     def name(agent: str, query: str = "") -> str:
         with web(shop) as client:

@@ -258,6 +258,18 @@ def test_search_results_are_whole_sentences(room: Any) -> None:
         assert {r["path"] for r in more["results"]}.isdisjoint({r["path"] for r in value["results"]})
 
 
+def test_more_than_a_thousand_results(room: Any, tmp_path: Path) -> None:
+    """Kiwix writes 1,212, and only once there are that many. The full Wikipedia has them for almost every word."""
+    from library import make  # type: ignore[attr-defined]
+
+    r = room()
+    r.source.add("2026-05", make(tmp_path / "large.zim", "2026-05", extra=1210).read_bytes())
+    with r.installed().web() as c:
+        for offset in (0, 1100):
+            answer = c.get("/api/search/wikipedia-en", params={"q": "glacier", "offset": offset})
+            assert answer.status_code == 200 and answer.json()["total"] > 1000 and len(answer.json()["results"]) == 10
+
+
 def test_no_results_offer_close_titles(room: Any) -> None:
     with room().installed().web() as c:
         value = c.get("/api/search/wikipedia-en", params={"q": "glacierz"}).json()

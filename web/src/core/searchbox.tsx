@@ -1,5 +1,5 @@
 import type { JSX } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { encodePath, get } from "./api";
 import { count } from "./format";
 import { findApps, findServices } from "./match";
@@ -8,13 +8,13 @@ import { prepare } from "./results";
 import { navigate, useAddress } from "./router";
 import { useCatalogue, useServices } from "./store";
 import type { Title } from "./types";
-import { Icon } from "./ui";
+import { Icon, SiteIcon } from "./ui";
 
 const TITLES = 5;
 interface Option { id: string; open: () => void; row: JSX.Element }
 
-/** The search box on every page. On the results page it changes the results in place, and elsewhere it opens a short list. */
-export function SearchBox({ still }: { still: boolean }): JSX.Element {
+/** The search box on every page. On the home page Mote stands above it instead of inside. On the results page it changes the results in place, and elsewhere it opens a short list. */
+export function SearchBox({ still, mascot }: { still: boolean; mascot: boolean }): JSX.Element {
   const address = useAddress(), results = address.pathname === "/search", asked = results ? address.searchParams.get("q") ?? "" : "";
   const [text, setText] = useState(asked);
   const [open, setOpen] = useState(false);
@@ -28,8 +28,8 @@ export function SearchBox({ still }: { still: boolean }): JSX.Element {
   useEffect(() => { if (document.activeElement !== input.current || !typed.current) setText(asked); }, [address.href]);
   useEffect(() => { setOpen(false); }, [address.pathname]);
 
-  // Anywhere: / or Ctrl/Cmd+K. Escape on the results page.
-  useEffect(() => {
+  // Anywhere: / or Ctrl/Cmd+K. Escape on the results page. Ready before the first frame, so an early key isn't lost.
+  useLayoutEffect(() => {
     const keys = (e: KeyboardEvent): void => {
       const field = (e.target as HTMLElement).matches("input:not([type=checkbox]), textarea, select");
       const wanted = (e.key === "/" && !field && !e.ctrlKey && !e.metaKey && !e.altKey) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey));
@@ -80,7 +80,7 @@ export function SearchBox({ still }: { still: boolean }): JSX.Element {
       id: `app-${item.id}`, open: go(`/app/${item.id}`), row: <><Icon app={item} size={32} /><span class="name">{item.name}</span><span class="mono">{item.version ?? "App"}</span></>,
     }));
     for (const { item } of findServices(services ?? [], query).filter((s) => !s.item.app || !known.has(s.item.app)).slice(0, 2)) {
-      list.push({ id: `service-${item.id}`, open: () => { window.open(item.open, "_blank", "noopener"); setOpen(false); }, row: <><span class="blank" /><span class="name">{item.name}</span><span class="mono">Service, opens in a new tab</span></> });
+      list.push({ id: `service-${item.id}`, open: () => { window.open(item.open, "_blank", "noopener"); setOpen(false); }, row: <><SiteIcon service={item} size={32} /><span class="name">{item.name}</span><span class="mono">Website, opens in a new tab</span></> });
     }
     return list;
   }, [query, shop, services]);
@@ -116,7 +116,7 @@ export function SearchBox({ still }: { still: boolean }): JSX.Element {
   return (
     <div class="searching" ref={box} role="search" onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) { setOpen(false); setAwake(false); if (moteState() === "listen") setMote("idle"); } }}>
       <div class="bar" onClick={() => input.current?.focus()}>
-        <Mote grid={17} still={still} />
+        {mascot && <Mote grid={17} still={still} />}
         <input
           ref={input} type="text" inputMode="search" enterKeyHint="search" role="combobox" aria-label="Search everything" aria-expanded={shown} aria-controls="suggestions" aria-autocomplete="list"
           aria-activedescendant={current ? `o-${active}` : undefined} placeholder="Search everything" value={text} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellcheck={false}
@@ -132,7 +132,7 @@ export function SearchBox({ still }: { still: boolean }): JSX.Element {
             onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); input.current?.blur(); o.open(); }}>{o.row}</li>
         ))}
       </ul>
-      <span class="say" role="status">{shown ? `${count(options.length)} apps and services, ${count(found.length)} articles` : ""}</span>
+      <span class="say" role="status">{shown ? `${count(options.length)} apps and websites, ${count(found.length)} articles` : ""}</span>
     </div>
   );
 }

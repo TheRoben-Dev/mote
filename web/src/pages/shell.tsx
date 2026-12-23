@@ -1,7 +1,7 @@
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { time } from "../core/format";
-import { useMoteState } from "../core/mote";
+import { Mote, useMoteState } from "../core/mote";
 import { A, takeLanding, useAddress } from "../core/router";
 import { SearchBox } from "../core/searchbox";
 import { catalogue, useCatalogue, useOffline } from "../core/store";
@@ -12,12 +12,12 @@ import { ArticlePage, DocPage } from "./article";
 import { HomePage } from "./home";
 import { Missing, Unreachable } from "./problem";
 import { SearchPage } from "./search";
-import { ServicesPage } from "./services";
+import { WebsitesPage } from "./websites";
 import { SettingsPage } from "./settings";
 import { StatesPage } from "./states";
 import { UpdatesPage } from "./updates";
 
-const NAV = [["/apps", "Apps"], ["/services", "Services"], ["/updates", "Updates"], ["/settings", "Settings"]] as const;
+const NAV = [["/apps", "Apps"], ["/websites", "Websites"], ["/updates", "Updates"], ["/settings", "Settings"]] as const;
 const SAY = { idle: "", listen: "", search: "Searching", found: "Results ready", none: "No results", offline: "Offline" };
 
 function page(url: URL): JSX.Element {
@@ -26,7 +26,8 @@ function page(url: URL): JSX.Element {
   if (first === "") return <HomePage />;
   if (first === "apps" && !rest.length) return <AppsPage />;
   if (first === "app" && one) return <AppPage key={one} id={one} />;
-  if (first === "services" && !rest.length) return <ServicesPage />;
+  // The page was called Services in 0.1.1 and before.
+  if ((first === "websites" || first === "services") && !rest.length) return <WebsitesPage />;
   if (first === "updates" && !rest.length) return <UpdatesPage />;
   if (first === "settings" && !rest.length) return <SettingsPage />;
   if (first === "search" && !rest.length) return <SearchPage />;
@@ -43,13 +44,15 @@ export function Shell(): JSX.Element {
   useEffect(() => onUpdate(() => setNewer(true)), []);
   // After a link, the focus goes to the new page, so a keyboard or a screen reader continues there.
   useEffect(() => { if (takeLanding() && url.pathname !== "/search" && !document.activeElement?.closest("[role=search]")) main.current?.focus({ preventScroll: true }); }, [url.pathname]);
+  const front = url.pathname === "/";
   const reading = /^\/(read|docs)\//.test(url.pathname);
   return (
     <>
       <a class="skip" href="#main">Skip to content</a>
-      <header class="wrap top">
+      <header class={front ? "wrap top front" : "wrap top"}>
         <A class="word" to="/" aria-label="Mote, home">Mote</A>
-        <SearchBox still={reading} />
+        {front && <Mote grid={45} class="big" />}
+        <SearchBox still={reading} mascot={!front} />
         <nav class="nav" aria-label="Main">
           {NAV.map(([to, name]) => <A key={to} to={to} aria-current={url.pathname === to || (to === "/apps" && url.pathname.startsWith("/app/")) ? "page" : undefined}>{name}</A>)}
         </nav>

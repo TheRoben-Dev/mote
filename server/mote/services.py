@@ -45,8 +45,9 @@ def load(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
 def status(config: Config, now: float | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     now = time.time() if now is None else now
     services, problems = load(config.etc / "services.ini")
-    results = read_json(config.status / "services.json", {})
+    results, icons = read_json(config.status / "services.json", {}), read_json(config.status / "icons.json", {})
     for service in services:
+        icon = (icons.get(service["id"]) or {}).get("file")
         result = results.get(service["id"]) or {}
         at = result.get("at")
         fresh = isinstance(at, str) and now - datetime.fromisoformat(at).timestamp() < FRESH
@@ -55,6 +56,6 @@ def status(config: Config, now: float | None = None) -> tuple[list[dict[str, Any
             fresh, why = False, "No check is set up"
         service |= {
             "state": result.get("state", "unknown") if fresh else "unknown", "at": at, "since": result.get("since") if fresh else None,
-            "why": why, "ms": result.get("ms") if fresh else None,
+            "why": why, "ms": result.get("ms") if fresh else None, "icon": f"/site-icons/{icon}" if icon else None,
         }
     return services, problems
