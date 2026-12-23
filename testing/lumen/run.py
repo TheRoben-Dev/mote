@@ -357,7 +357,7 @@ def library() -> None:
     assert "Network unreachable" in box("docker", "exec", "mote-kiwix-1", "sh", "-c", f"wget -T 3 -O- {API}/ 2>&1 || echo Network unreachable", check=False)
     ok("the library: FAT32 and memory disks refused, the size is shown first, one download, no port and no way out")
 
-    assert "Titles while typing" in ctl("library", "speed")
+    assert "The same search again" in ctl("library", "speed")
     out = ctl("library", "move", second)
     assert reads("2026-05") and status()["library"] == second, out
     assert not bash(f"ls -A {first} 2>/dev/null", False).strip() and bash(f"stat -c %U {second}/small_2026-05.zim").strip() == "roben"

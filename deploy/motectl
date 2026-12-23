@@ -779,8 +779,8 @@ def library_speed() -> None:
         return f"half within {took[len(took) // 2]:.0f} ms, nine in ten within {took[len(took) * 9 // 10]:.0f} ms, slowest {took[-1]:.0f} ms"
 
     log(f"Titles while typing    {measure('/api/suggest?q=', [w[:n] for w in words for n in (3, 5, len(w))])}")
-    log(f"Full-text search       {measure('/api/search/wikipedia?q=', list(words))}")
-    log(f"The same search again  {measure('/api/search/wikipedia?q=', list(words))}")
+    log(f"Full-text search       {measure('/api/search/wikipedia-en?q=', list(words))}")
+    log(f"The same search again  {measure('/api/search/wikipedia-en?q=', list(words))}")
 
 
 def remove_library(folder: Path) -> None:
