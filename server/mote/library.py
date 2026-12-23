@@ -123,7 +123,10 @@ class Libraries:
         out = []
         for lib in self.shelf:
             _, book, _ = self._find(lib.id)
-            found, exact = await asyncio.gather(self._titles(book, text, count), self._exact(book, text))
+            # Asked once and used twice: on the full Wikipedia, the first letters of a word can take Kiwix a second.
+            asked = asyncio.create_task(self._titles(book, text, 10))
+            titles, exact = await asyncio.gather(asked, self._exact(book, text, asked))
+            found = titles[:count]
             if exact and not any(t["path"] == exact[0] or same(t["title"], text) for t in found):
                 title, _ = await asyncio.to_thread(article.parse, exact[1])
                 found = [{"title": title or exact[0].replace("_", " "), "path": exact[0]}, *found[:count - 1]]
@@ -178,7 +181,7 @@ class Libraries:
         opening = page["paragraphs"][0] if page["paragraphs"] else ""
         return {"library": lib.id, "title": page["title"] or path.replace("_", " "), "path": path, "lead": opening}
 
-    async def _exact(self, book: str, text: str) -> tuple[str, bytes] | None:
+    async def _exact(self, book: str, text: str, asked: asyncio.Task[list[dict[str, str]]] | None = None) -> tuple[str, bytes] | None:
         """Asks for the article by name. Kiwix's suggestions can leave the exact title out when many others contain the same word."""
         words = " ".join(text.split())
         small = {"a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}
@@ -190,7 +193,7 @@ class Libraries:
                 if error.status != 404:
                     return None
         try:
-            for title in await self._titles(book, text, 10):
+            for title in await (asked or self._titles(book, text, 10)):
                 if same(title["title"], text):
                     return await self._page(book, title["path"])
         except LibraryError:
