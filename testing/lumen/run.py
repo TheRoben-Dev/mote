@@ -316,10 +316,11 @@ def installing() -> None:
 def services() -> None:
     (work / "services.ini").write_text(SERVICES)
     (work / "service.py").write_text(FAKE_SERVICE)
-    sh("docker", "cp", str(work / "services.ini"), f"{BOX}:/etc/mote/services.ini")
     sh("docker", "cp", str(work / "service.py"), f"{BOX}:/root/service.py")
     bash("nohup python3 /root/service.py >/dev/null 2>&1 &")
     wait("the stand-in service", lambda: "9001" in box("ss", "-Hltn"))
+    # Only now, because the timer may check at any moment.
+    sh("docker", "cp", str(work / "services.ini"), f"{BOX}:/etc/mote/services.ini")
     box("systemctl", "start", "mote-probe.service")
     found = {s["id"]: s for s in api("GET", "/api/services")[1]["services"]}
     states = {k: s["state"] for k, s in found.items()}
