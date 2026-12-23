@@ -55,6 +55,6 @@ export interface Settings {
   docker: { root: string; used: number; free: number } | null;
   store: { installed: string; auto: boolean; pending: string[]; available?: string; lastCheck?: string; lastError?: string; updatedAt?: string };
   suggestions: { key: string; title: string; text: string; url: string; released: boolean; draft: string }[];
-  manifestProblems: string[]; token: boolean; libraries: LibraryState[];
+  manifestProblems: string[]; token: boolean; user: string | null; libraries: LibraryState[];
   library: { folder: string | null; available: boolean; disk: Disk | null; limit: number; keepFree: number };
 }

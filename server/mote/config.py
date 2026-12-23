@@ -35,6 +35,8 @@ class Config:
     github: str
     raw: str
     kiwix: str
+    login: str
+    address: str
     sync_minutes: float
     mirror_versions: int
     mirror_limit: int
@@ -60,12 +62,18 @@ class Config:
             github=os.environ.get("MOTE_GITHUB_API", "https://api.github.com"),
             raw=os.environ.get("MOTE_GITHUB_RAW", "https://raw.githubusercontent.com"),
             kiwix=os.environ.get("MOTE_KIWIX", ""),
+            login=os.environ.get("MOTE_LOGIN", "").rstrip("/"),
+            address=os.environ.get("MOTE_ADDRESS", "").rstrip("/"),
             sync_minutes=_number("MOTE_SYNC_MINUTES", 30),
             mirror_versions=max(1, int(_number("MOTE_MIRROR_VERSIONS", 3))),
             mirror_limit=int(_number("MOTE_MIRROR_LIMIT_GB", 30) * GB),
             library_limit=int(_number("MOTE_LIBRARY_LIMIT_GB", 120) * GB),
             keep_free=int(_number("MOTE_KEEP_FREE_GB", 20) * GB),
         )
+
+    def __post_init__(self) -> None:
+        if self.login and not self.address:
+            raise ValueError("MOTE_LOGIN also needs MOTE_ADDRESS, the address people open Mote at")
 
     @property
     def user_agent(self) -> str:

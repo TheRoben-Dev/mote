@@ -1,6 +1,6 @@
 """Runs Mote on this computer with real, recorded data and no network, for development, browser tests and screenshots.
 
-    python testing/serve.py [port] [--state DIR] [--library FILE.zim | --no-library] [--slow SECONDS]
+    python testing/serve.py [port] [--state DIR] [--library FILE.zim | --no-library] [--slow SECONDS] [--login]
 
 Files in the mirror have the right names and sizes but are empty, so nothing large is stored. Everything is made again at each start.
 """
@@ -160,9 +160,16 @@ def main() -> None:
     parser.add_argument("--library", type=Path)
     parser.add_argument("--no-library", action="store_true")
     parser.add_argument("--slow", type=float, default=0, help="seconds to wait before every library answer")
+    parser.add_argument("--login", action="store_true", help="with a stand-in login server, so Settings asks who you are")
     given = parser.parse_args()
     state = given.state or Path(tempfile.mkdtemp(prefix="mote-dev-"))
     os.environ |= {"MOTE_STATE": str(state), "MOTE_VERSION": os.environ.get("MOTE_VERSION", "0.1.0"), "MOTE_KEEP_FREE_GB": "20"}
+    if given.login:
+        from login import FakeLogin
+
+        issuer = f"http://127.0.0.1:{given.port + 2000}"
+        FakeLogin(issuer).serve(given.port + 2000)
+        os.environ |= {"MOTE_LOGIN": issuer, "MOTE_ADDRESS": f"http://127.0.0.1:{given.port}"}
     kiwix = None
     if not given.no_library:
         os.environ["MOTE_KIWIX"] = f"http://127.0.0.1:{given.port + 1000}"

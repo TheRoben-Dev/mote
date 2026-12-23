@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+- Settings can ask for a sign-in. Everyone else is a guest, and search, websites, downloads and the library never ask.
+- `motectl login` sets up a login server of your own (Authelia) for it, which your other websites can use later. Nothing changes until you turn it on.
+
 ## 0.1.2 (2026-12-23)
 
 - The home page is now a start page: Mote, the search box, shortcuts to all your websites, and downloads for the device you're on.

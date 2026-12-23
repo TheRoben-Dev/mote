@@ -61,7 +61,7 @@ sw.addEventListener("fetch", (event) => {
   if (SAVED.test(url.pathname)) { event.respondWith(fresh(event.request)); return; }
   if (/^\/(pictures|site-icons)\//.test(url.pathname)) { event.respondWith(permanent(event.request)); return; }
   // Downloads, scripts and everything else the server answers itself.
-  if (/^\/(api|files|install|d)\/|^\/health$/.test(url.pathname)) return;
+  if (/^\/(api|files|install|d)\/|^\/(health|login|login\/callback)$/.test(url.pathname)) return;
   const key = event.request.mode === "navigate" ? "/" : url.pathname;
   event.respondWith(caches.open(APP).then(async (c) => (await c.match(key)) ?? fetch(event.request)));
 });

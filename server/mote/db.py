@@ -1,4 +1,5 @@
-"""What Mote has to remember, in SQLite: releases, what is mirrored, failed downloads and dismissed suggestions.
+"""What Mote has to remember, in SQLite: releases, what is mirrored, failed downloads, dismissed suggestions
+and who is signed in.
 
 Remembering releases matters. If GitHub loses one, its mirrored files still have a name, a date and notes here.
 """
@@ -27,6 +28,11 @@ MIGRATIONS: list[str] = [
     ) WITHOUT ROWID;
     CREATE TABLE attempts (key TEXT PRIMARY KEY, count INTEGER NOT NULL, next INTEGER NOT NULL, error TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE dismissed (key TEXT PRIMARY KEY) WITHOUT ROWID;
+    """,
+    """
+    CREATE TABLE sessions (
+      token TEXT PRIMARY KEY, person TEXT NOT NULL, name TEXT NOT NULL, admin INTEGER NOT NULL, expires INTEGER NOT NULL
+    ) WITHOUT ROWID
     """,
 ]
 SCHEMA = len(MIGRATIONS)
@@ -186,3 +192,19 @@ class Store:
     def dismiss(self, key: str) -> None:
         with self.session() as con:
             con.execute("INSERT OR IGNORE INTO dismissed VALUES (?)", (key,))
+
+    # Who is signed in. Only a digest of each cookie is kept, so a copy of the database lets nobody in.
+
+    def save_session(self, token: str, person: str, name: str, admin: bool, expires: int) -> None:
+        with self.session() as con:
+            con.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?)", (token, person, name, admin, expires))
+
+    def find_session(self, token: str, now: int) -> dict[str, Any] | None:
+        with self.session() as con:
+            row = con.execute("SELECT * FROM sessions WHERE token = ? AND expires > ?", (token, now)).fetchone()
+            return dict(row) if row else None
+
+    def drop_session(self, token: str) -> None:
+        """Signs one browser out, and clears the ones that ran out."""
+        with self.session() as con:
+            con.execute("DELETE FROM sessions WHERE token = ? OR expires < unixepoch()", (token,))

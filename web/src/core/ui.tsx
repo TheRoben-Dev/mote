@@ -228,6 +228,7 @@ export function explain(code: string): string {
     no_library: "This library isn't set up.",
     no_article: "There is no article with this name in the library.",
     not_found: "There is nothing at this address.",
+    sign_in: "You're signed out. Sign in again to do this.",
     not_ready: "The first sync with GitHub hasn't finished.",
   }[code] ?? "Something went wrong on the server.";
 }

@@ -1,0 +1,26 @@
+# The login server that Mote and your other websites can share. Written by Mote releases, and started with: sudo motectl login setup
+# It is a project of its own, so it keeps running while Mote updates.
+name: mote-login
+services:
+  login:
+    image: ${MOTE_LOGIN_IMAGE:-docker.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54}
+    user: "${MOTE_UID:?}:${MOTE_GID:?}"
+    entrypoint: [authelia]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m"]
+    restart: unless-stopped
+    environment: { X_AUTHELIA_CONFIG: /config/configuration.yml }
+    ports: ["127.0.0.1:${MOTE_LOGIN_PORT:?}:9091"]
+    volumes:
+      - { type: bind, source: "${MOTE_LOGIN_ETC:?}", target: /config, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: "${MOTE_LOGIN_VAR:?}", target: /data, bind: { create_host_path: false } }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9091/api/health"]
+      interval: 60s
+      timeout: 5s
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: 5m, max-file: "3" }

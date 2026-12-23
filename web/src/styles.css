@@ -214,6 +214,10 @@ dialog::backdrop{background:rgba(5,5,6,.82)}
 .notes.cut{max-height:28.75rem;overflow:hidden;mask-image:linear-gradient(#000 70%,transparent)}
 /* Settings */
 .settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4rem 4.5rem;padding-top:2.5rem}
+.guest{max-width:36rem;padding-top:1.5rem}
+.guest p+p{margin-top:1.25rem}
+.who{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem 1.5rem;padding-top:1.5rem}
+.who .action{margin:0}
 .settings .h2{padding-bottom:0.875rem;border-bottom:1px solid var(--line);margin-bottom:0.75rem}
 .whole{grid-column:1/-1}
 .action{display:inline-flex;gap:0.875rem;align-items:center;flex-wrap:wrap;margin:1rem 0.875rem 0 0}
