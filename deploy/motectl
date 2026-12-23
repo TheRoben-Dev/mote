@@ -1003,6 +1003,7 @@ def self_test() -> None:
 
 
 def main() -> int:
+    os.umask(0o022)
     parser = argparse.ArgumentParser(prog="motectl", description="Manage Mote on this server.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("tick", help="do whatever is due (run by systemd)")

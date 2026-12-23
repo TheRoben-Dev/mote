@@ -361,6 +361,7 @@ def library() -> None:
     out = ctl("library", "move", second)
     assert reads("2026-05") and status()["library"] == second, out
     assert not bash(f"ls -A {first} 2>/dev/null", False).strip() and bash(f"stat -c %U {second}/small_2026-05.zim").strip() == "roben"
+    assert not bash(f"find {second} -perm /022").strip()
     ok("the library moves inside one disk")
 
     bash("mkdir -p /mnt/disk/mine; touch /mnt/disk/mine/photo.jpg")
