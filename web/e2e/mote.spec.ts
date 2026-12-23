@@ -62,7 +62,7 @@ test("older versions can be downloaded from this server", async ({ page }) => {
 test("Linux gets one line to paste, and restarting Steam is a choice", async ({ page }) => {
   await device(page, "steamdeck");
   await page.goto("/app/lightcone");
-  const line = page.locator(".install code");
+  const line = page.locator(".install code[tabindex]");
   await expect(line).toHaveText(/^curl -fsSL http:\/\/127\.0\.0\.1:8431\/install\/lightcone \| bash$/);
   await page.getByLabel(/Restart Steam afterwards/).check();
   await expect(line).toHaveText(/\| bash -s -- --restart-steam$/);

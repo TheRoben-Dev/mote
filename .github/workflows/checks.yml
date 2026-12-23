@@ -24,9 +24,9 @@ jobs:
         name: The kiwix-serve that Mote runs
         run: |
           image=$(sed -n 's/.*MOTE_KIWIX_IMAGE:-\([^}]*\)}.*/\1/p' deploy/compose.yaml)
-          docker pull -q "$image"
-          printf '#!/bin/sh\nexec docker run --rm -i --init --network host --user "$(id -u)" -v /tmp:/tmp -v "%s:%s" --entrypoint kiwix-serve %s "$@"\n' "$HOME" "$HOME" "$image" >"$RUNNER_TEMP/kiwix-serve"
-          chmod +x "$RUNNER_TEMP/kiwix-serve"
+          # A static program, so it runs outside its container too, where the tests can stop and start it.
+          docker cp "$(docker create "$image")":/usr/local/bin/kiwix-serve "$RUNNER_TEMP/kiwix-serve"
+          "$RUNNER_TEMP/kiwix-serve" --version
           echo "MOTE_KIWIX_SERVE=$RUNNER_TEMP/kiwix-serve" >>"$GITHUB_ENV"
       - run: python -m pytest -q
         working-directory: server
@@ -57,7 +57,7 @@ jobs:
         with: { node-version: "22", cache: npm, cache-dependency-path: web/package-lock.json }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13", cache: pip, cache-dependency-path: server/requirements.lock }
-      - run: pip install -r server/requirements.lock 'libzim>=4,<5'
+      - run: pip install -r server/requirements.lock && pip install 'libzim>=4,<5'
       - *kiwix
       - run: npm ci --ignore-scripts
         working-directory: web
