@@ -287,6 +287,20 @@ def test_suggestions_and_awkward_titles(room: Any) -> None:
             assert c.get(f"/api/library/wikipedia-en/article/{quote(best['path'])}").json()["title"] == title
 
 
+def test_typing_asks_kiwix_for_titles_once(room: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = []
+    real = library.Libraries._get
+
+    async def counted(self: Any, path: str, *rest: Any) -> Any:
+        asked.append(path)
+        return await real(self, path, *rest)
+
+    monkeypatch.setattr(library.Libraries, "_get", counted)
+    with room().installed().web() as c:
+        assert c.get("/api/suggest", params={"q": "gla"}).json()["titles"]
+    assert asked.count("/suggest") == 1
+
+
 # Articles
 
 def test_an_article_is_rebuilt_without_anything_of_its_own(room: Any) -> None:
