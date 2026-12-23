@@ -1,0 +1,17 @@
+[Unit]
+Description=Mote: check the services in /etc/mote/services.ini
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mote/current/motectl probe
+TimeoutStartSec=50s
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mote/status
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LogLevelMax=notice

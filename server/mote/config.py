@@ -72,8 +72,8 @@ class Config:
         return f"Mote/{self.version} (self-hosted)"
 
     def token(self) -> str | None:
-        """Read each time, so adding or removing the file needs no restart."""
+        """Read each time, so adding or removing the file needs no restart. Only the worker's container can see it."""
         try:
-            return (self.etc / "github-token").read_text("utf-8").strip() or None
+            return (self.etc / "private" / "github-token").read_text("utf-8").strip() or None
         except OSError:
             return None

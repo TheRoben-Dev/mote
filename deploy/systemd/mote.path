@@ -1,0 +1,9 @@
+[Unit]
+Description=Handle requests from Mote's Settings page
+
+[Path]
+PathExistsGlob=/var/lib/mote/control/request-*
+Unit=mote.service
+
+[Install]
+WantedBy=paths.target

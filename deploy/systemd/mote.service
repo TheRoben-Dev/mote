@@ -1,0 +1,12 @@
+[Unit]
+Description=Mote: updates, backups and the library folder
+Documentation=https://github.com/TheRoben-Dev/mote/blob/main/docs/DEPLOY.md
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mote/current/motectl tick
+TimeoutStartSec=45min
+Nice=10

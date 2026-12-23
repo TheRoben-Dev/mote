@@ -1,0 +1,23 @@
+# Patch and minor updates merge themselves when every check passes (ci.yml) and ship as a patch release
+# (patch-release.yml). Major updates stay open for a person.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    cooldown: { default-days: 5 }
+    groups: { web: { update-types: [minor, patch] } }
+  - package-ecosystem: pip
+    directory: /server
+    schedule: { interval: weekly }
+    cooldown: { default-days: 5 }
+    groups: { server: { update-types: [minor, patch] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { update-types: [minor, patch] } }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    ignore: # A new Python or Node line is a bigger step than its version number says.
+      - { dependency-name: python, update-types: [version-update:semver-minor] }

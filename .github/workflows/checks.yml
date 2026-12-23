@@ -1,0 +1,96 @@
+# Everything that has to pass. Called for every push and pull request, and again before every release.
+name: Checks
+on:
+  workflow_call:
+    inputs:
+      ref: { type: string, default: "" }
+permissions: { contents: read }
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: server/requirements.lock }
+      - run: pip install -r server/requirements.lock && pip install -e './server[dev]'
+      - run: ruff check server testing deploy/motectl deploy/changelog.py
+      - run: mypy
+        working-directory: server
+      - run: shellcheck deploy/*.sh
+      - &kiwix
+        name: The kiwix-serve that Mote runs
+        run: |
+          image=$(sed -n 's/.*MOTE_KIWIX_IMAGE:-\([^}]*\)}.*/\1/p' deploy/compose.yaml)
+          docker pull -q "$image"
+          printf '#!/bin/sh\nexec docker run --rm -i --init --network host --user "$(id -u)" -v /tmp:/tmp -v "%s:%s" --entrypoint kiwix-serve %s "$@"\n' "$HOME" "$HOME" "$image" >"$RUNNER_TEMP/kiwix-serve"
+          chmod +x "$RUNNER_TEMP/kiwix-serve"
+          echo "MOTE_KIWIX_SERVE=$RUNNER_TEMP/kiwix-serve" >>"$GITHUB_ENV"
+      - run: python -m pytest -q
+        working-directory: server
+      - run: python -m mote.cli check
+        working-directory: server
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22", cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: server/requirements.lock }
+      - run: pip install -r server/requirements.lock 'libzim>=4,<5'
+      - *kiwix
+      - run: npm ci --ignore-scripts
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run e2e
+        working-directory: web
+        env: { PYTHON: python }
+
+  # Every one-line install, with the real files, in clean containers under bash and fish.
+  commands:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: server/requirements.lock }
+      - run: pip install -r server/requirements.lock
+      - run: python testing/install/run.py
+      - name: The packages that the notes for Arch name exist
+        run: docker run --rm archlinux:latest sh -c 'pacman -Sy >/dev/null && pacman -Si vlc vlc-plugin-ffmpeg webkit2gtk-4.1 | grep ^Name'
+
+  # Installs, updates, breaks, cuts the power, rolls back and moves the library on a disposable Ubuntu with systemd,
+  # on amd64 and arm64.
+  host:
+    strategy: { fail-fast: false, matrix: { machine: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: pip install 'libzim>=4,<5'
+      - run: python testing/lumen/run.py

@@ -1,0 +1,13 @@
+# Used when MOTE_PROXY_NETWORK names the Docker network of a reverse proxy that runs in a container.
+# The proxy reaches Mote there as http://mote:8430.
+services:
+  app:
+    networks:
+      default:
+      library:
+      proxy: { aliases: [mote] }
+
+networks:
+  proxy:
+    name: ${MOTE_PROXY_NETWORK:?}
+    external: true

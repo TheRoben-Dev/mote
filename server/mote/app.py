@@ -299,7 +299,7 @@ def create_app(config: Config | None = None) -> Starlette:
                 "mirror": used_by_mirror(), "docker": read_json(config.status / "docker.json"),
                 "store": {"installed": config.version, "auto": auto, "pending": pending, **updater()},
                 "suggestions": published("suggestions.json") or [], "manifestProblems": value.get("manifestProblems", []),
-                "token": config.token() is not None,
+                "token": bool((published("sync.json") or {}).get("token")),
             }
         value = await asyncio.to_thread(read)
         return fresh({**value, "libraries": await libraries.status(), "library": libraries.folder()})

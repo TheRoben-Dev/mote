@@ -89,7 +89,7 @@ class Sync:
         problems += self.pictures.sync(apps)
         known = {k.lower() for k in failed}
         state = {
-            **self.status(), "checkedAt": now_iso(), "problems": problems, "remaining": self.github.remaining,
+            **self.status(), "checkedAt": now_iso(), "problems": problems, "remaining": self.github.remaining, "token": self.config.token() is not None,
             "failed": sorted(a.id for a in apps if known & {r.lower() for r in a.repos}),
         }
         if "github" not in failed and "profile" not in failed:

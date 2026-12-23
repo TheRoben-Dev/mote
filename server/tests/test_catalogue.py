@@ -190,7 +190,8 @@ def test_a_private_repo_needs_the_token_and_is_never_suggested(bench: Any) -> No
         "lines": [{"tag": "v{version}", "files": [{"name": "Secret-{version}.dmg", "platform": "macos", "label": "Mac"}]}],
     }))
     assert "theroben-dev/secret" in b.sync.read_github()
-    (b.config.etc / "github-token").write_text("abc\n")
+    (b.config.etc / "private").mkdir()
+    (b.config.etc / "private" / "github-token").write_text("abc\n")
     assert "theroben-dev/secret" not in b.sync.read_github()
     b.sync.publish()
     app = next(a for a in read_json(b.config.data / "catalogue.json")["apps"] if a["id"] == "secret")

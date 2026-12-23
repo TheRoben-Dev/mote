@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Mote's scheduled work
+
+[Timer]
+OnBootSec=30s
+OnCalendar=*:0/10
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target

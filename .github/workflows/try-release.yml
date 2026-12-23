@@ -1,0 +1,27 @@
+# Installs the published release the way the docs say, on a clean Ubuntu machine with internet access.
+name: Try the release
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions: {}
+
+jobs:
+  install:
+    strategy: { fail-fast: false, matrix: { machine: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    steps:
+      - run: |
+          curl -fsSLO "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/install.sh"
+          sudo bash install.sh --yes --library off
+      - name: Healthy, only on loopback, and the first sync gets every repo
+        run: |
+          curl -fsS http://127.0.0.1:8430/health
+          test "$(sudo ss -Hltn 'sport = :8430' | awk '{print $4}')" = 127.0.0.1:8430
+          for _ in $(seq 60); do
+            health=$(curl -s http://127.0.0.1:8430/health)
+            jq -e '.lastSync != null and .failed == []' <<<"$health" && exit 0
+            sleep 5
+          done
+          echo "$health"; sudo docker logs --tail 60 mote-worker-1; exit 1
+      - run: sudo motectl status

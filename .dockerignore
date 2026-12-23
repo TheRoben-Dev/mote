@@ -1,0 +1,11 @@
+*
+!catalogue
+!CHANGELOG.md
+!server/mote
+!server/requirements.lock
+!web
+web/node_modules
+web/dist
+web/screenshots
+web/test-results
+**/__pycache__

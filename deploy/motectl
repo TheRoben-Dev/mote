@@ -1,0 +1,1089 @@
+#!/usr/bin/env python3
+"""Mote's host tool: installs, updates, backs up and restores Mote, checks services and looks after the library folder.
+Standard library only.
+
+`motectl tick` runs every few minutes from a systemd timer and does whatever is due: finish or undo what a power cut interrupted, handle
+requests from the Settings page, back up, look for a release, update. `motectl probe` checks the services every minute.
+
+An update writes a journal before each step that can't be repeated. Whatever interrupts it, the next tick finds the journal and either
+finishes the update or restores the previous version and its database. Nothing here ever changes the mirror, and only
+`motectl library move` moves library files.
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import contextlib
+import fcntl
+import hashlib
+import http.client
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import ssl
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from pathlib import Path
+
+ETC, OPT, VAR = Path("/etc/mote"), Path("/opt/mote"), Path("/var/lib/mote")
+UNITS = Path("/etc/systemd/system")
+ENV = ETC / "mote.env"
+RELEASES, CURRENT = OPT / "releases", OPT / "current"
+DB = VAR / "db/mote.sqlite3"
+CONTROL, STATUS, BACKUPS, PRIVATE = VAR / "control", VAR / "status", VAR / "backups", VAR / "updater"
+JOURNAL, STATE, MOVE = PRIVATE / "journal.json", PRIVATE / "state.json", PRIVATE / "move.json"
+MARKER, PARTIAL, MOVING = ".mote-library", ".partial", ".mote-moving"
+VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+IMAGE = re.compile(r"^[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$")
+GB = 1_000_000_000
+DEFAULTS = {
+    "MOTE_PORT": "8430",
+    "MOTE_UID": "",
+    "MOTE_GID": "",
+    "MOTE_MIRROR": "",
+    "MOTE_LIBRARY": "",
+    "MOTE_LIBRARY_ON": "off",
+    "MOTE_PROXY_NETWORK": "",
+    "MOTE_REPO": "TheRoben-Dev/mote",
+    "MOTE_API": "https://api.github.com",
+    "MOTE_CHECK_HOURS": "6",
+    "MOTE_UPDATE_WINDOW": "00:00-24:00",
+    "MOTE_BACKUP_HOUR": "4",
+    "MOTE_BACKUP_KEEP": "14",
+    "MOTE_HEALTH_TIMEOUT": "120",
+    "MOTE_KEEP_FREE_GB": "20",
+}
+# What a container may be told. The rest is for this tool only.
+PASSED = (
+    "MOTE_PORT", "MOTE_UID", "MOTE_GID", "MOTE_MIRROR", "MOTE_LIBRARY", "MOTE_PROXY_NETWORK", "MOTE_KIWIX_IMAGE", "MOTE_SYNC_MINUTES",
+    "MOTE_MIRROR_VERSIONS", "MOTE_MIRROR_LIMIT_GB", "MOTE_LIBRARY_LIMIT_GB", "MOTE_KEEP_FREE_GB", "MOTE_GITHUB_API", "MOTE_GITHUB_RAW",
+)
+MAX_INTERRUPTIONS = 2
+
+
+class Failure(Exception):
+    pass
+
+
+def log(message: str) -> None:
+    print(message, flush=True)
+
+
+def stamp() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def crash_point(name: str) -> None:
+    """Lets the tests cut the power at a given step. Does nothing unless MOTE_TEST_CRASH is set."""
+    if os.environ.get("MOTE_TEST_CRASH") == name:
+        log(f"test crash at {name}")
+        os._exit(137)
+
+
+def config() -> dict[str, str]:
+    values = dict(DEFAULTS)
+    with contextlib.suppress(FileNotFoundError):
+        for line in ENV.read_text().splitlines():
+            key, eq, value = line.strip().partition("=")
+            if eq and not key.startswith("#"):
+                values[key.strip()] = value.strip().strip("\"'")
+    return values
+
+
+def set_config(**changes: str) -> None:
+    """Changes lines in mote.env and leaves every other line and comment as it is."""
+    lines = ENV.read_text().splitlines()
+    for key, value in changes.items():
+        at = next((n for n, line in enumerate(lines) if line.partition("=")[0].strip() == key), None)
+        if at is None:
+            lines.append(f"{key}={value}")
+        else:
+            lines[at] = f"{key}={value}"
+    write(ENV, "\n".join(lines) + "\n")
+
+
+def write(path: Path, content: bytes | str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    with open(tmp, "wb") as f:
+        f.write(content.encode() if isinstance(content, str) else content)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+    sync_folder(path.parent)
+
+
+def sync_folder(path: Path) -> None:
+    folder = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def read_json(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text())
+        return value if isinstance(value, dict) else {}
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return {}
+
+
+def update_state(**changes: object) -> dict:
+    """Host state, plus the part of it the app may show."""
+    state = {**read_json(STATE), **changes}
+    write(STATE, json.dumps(state, indent=1), 0o600)
+    write(STATUS / "updater.json", json.dumps({k: state.get(k) for k in ("lastCheck", "available", "history", "lastError", "busy")}))
+    return state
+
+
+def run(*args: str, env: dict[str, str] | None = None, timeout: int = 1800, check: bool = True) -> str:
+    result = subprocess.run(
+        args, env={**os.environ, **(env or {})}, timeout=timeout, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, check=False,
+    )
+    if check and result.returncode != 0:
+        tail = " / ".join(result.stdout.strip().splitlines()[-4:])
+        raise Failure(f"{' '.join(args[:4])} … exited with {result.returncode}: {tail[-600:]}")
+    return result.stdout
+
+
+def library_ready(c: dict[str, str]) -> bool:
+    """Turned on, and its disk is there. An empty mount point doesn't have the marker."""
+    return c["MOTE_LIBRARY_ON"] == "on" and bool(c["MOTE_LIBRARY"]) and (Path(c["MOTE_LIBRARY"]) / MARKER).is_file()
+
+
+def compose(release: Path, *args: str, check: bool = True, everything: bool = False) -> str:
+    c = config()
+    files = ["-f", str(release / "compose.yaml")]
+    if c["MOTE_PROXY_NETWORK"]:
+        files += ["-f", str(release / "proxy.yaml")]
+    env = {k: c[k] for k in PASSED if c.get(k)}
+    env.update(MOTE_VAR=str(VAR), MOTE_ETC=str(ETC), COMPOSE_PROFILES="library" if everything or library_ready(c) else "")
+    env.setdefault("MOTE_LIBRARY", "/nonexistent")
+    # Told to the app even while the disk is missing, so it can say that the library is off instead of not installed.
+    env["MOTE_KIWIX"] = "http://kiwix:8080" if c["MOTE_LIBRARY_ON"] == "on" else ""
+    return run("docker", "compose", "-p", "mote", "--env-file", str(release / "image.env"), *files, *args, env=env, check=check)
+
+
+def installed() -> str | None:
+    return CURRENT.resolve().name if CURRENT.is_symlink() and CURRENT.exists() else None
+
+
+def parse(version: str) -> tuple[int, ...]:
+    match = VERSION.match(version)
+    if not match:
+        raise Failure(f"{version[:40]!r} is not a stable version number")
+    return tuple(map(int, match.groups()))
+
+
+# --- releases ---------------------------------------------------------------
+
+
+def request(url: str, accept: str) -> bytes:
+    headers = {"Accept": accept, "User-Agent": f"motectl/{installed() or 'none'}"}
+    token = ETC / "private/github-token"
+    if token.is_file() and token.stat().st_size:
+        headers["Authorization"] = f"Bearer {token.read_text().strip()}"
+
+    class NoTokenOnRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+            new = super().redirect_request(req, fp, code, msg, hdrs, newurl)
+            if new:
+                new.headers.pop("Authorization", None)
+            return new
+
+    opener = urllib.request.build_opener(NoTokenOnRedirect)
+    try:
+        with opener.open(urllib.request.Request(url, headers=headers), timeout=30) as response:
+            return response.read(50_000_000)
+    except urllib.error.HTTPError as error:
+        raise Failure(f"GitHub answered {error.code} for {url.split('?')[0]}") from None
+    except (urllib.error.URLError, OSError) as error:
+        raise Failure(f"could not reach GitHub: {getattr(error, 'reason', error)}") from None
+
+
+def latest_release() -> dict:
+    """The highest stable version, whatever GitHub calls the latest."""
+    c = config()
+    found = json.loads(request(f"{c['MOTE_API']}/repos/{c['MOTE_REPO']}/releases?per_page=50", "application/vnd.github+json"))
+    stable = [r for r in found if not r.get("draft") and not r.get("prerelease") and VERSION.match(str(r["tag_name"]).removeprefix("v"))]
+    if not stable:
+        raise Failure(f"{c['MOTE_REPO']} has no release")
+    release = max(stable, key=lambda r: parse(r["tag_name"].removeprefix("v")))
+    return {"version": release["tag_name"].removeprefix("v"), "assets": {a["name"]: a["url"] for a in release["assets"]}}
+
+
+def download(release: dict) -> Path:
+    """Fetches and verifies a release into its own directory. Safe to repeat."""
+    version = release["version"]
+    target = RELEASES / version
+    if (target / "image.env").is_file():
+        return target
+    for name in ("release.json", "mote-host.tar.gz"):
+        if name not in release["assets"]:
+            raise Failure(f"release {version} has no {name}")
+    meta = json.loads(request(release["assets"]["release.json"], "application/octet-stream"))
+    bundle = request(release["assets"]["mote-host.tar.gz"], "application/octet-stream")
+    if meta.get("version") != version or not IMAGE.match(str(meta.get("image"))):
+        raise Failure(f"release {version} has an invalid release.json")
+    if hashlib.sha256(bundle).hexdigest() != meta.get("hostSha256"):
+        raise Failure(f"release {version}: the host bundle doesn't match its checksum")
+    return unpack(version, meta["image"], bundle)
+
+
+def unpack(version: str, image: str, bundle: bytes) -> Path:
+    staging = RELEASES / f".{version}.partial"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:gz") as tar:
+        tar.extractall(staging, filter="data")
+    write(staging / "image.env", f"MOTE_IMAGE={image}\nMOTE_VERSION={version}\n")
+    target = RELEASES / version
+    shutil.rmtree(target, ignore_errors=True)
+    os.replace(staging, target)
+    return target
+
+
+# --- host files -------------------------------------------------------------
+
+
+def systemctl(*args: str) -> None:
+    if shutil.which("systemctl") and Path("/run/systemd/system").is_dir():
+        run("systemctl", *args, timeout=60)
+
+
+def activate(release: Path) -> None:
+    """Points `current` at a release and installs its systemd units, dropping units it no longer has."""
+    link = OPT / ".current.new"
+    link.unlink(missing_ok=True)
+    link.symlink_to(release)
+    os.replace(link, CURRENT)
+    wanted = {p.name: p.read_text() for p in (release / "systemd").iterdir()}
+    UNITS.mkdir(parents=True, exist_ok=True)
+    present = {p.name for pattern in ("mote.*", "mote-*") for p in UNITS.glob(pattern) if p.is_file()}
+    changed = [n for n, text in wanted.items() if n not in present or (UNITS / n).read_text() != text]
+    for name in present - set(wanted):
+        systemctl("disable", "--now", name)
+        (UNITS / name).unlink()
+    for name in changed:
+        write(UNITS / name, wanted[name])
+    if changed or present - set(wanted):
+        systemctl("daemon-reload")
+    for name in wanted:
+        if not name.endswith(".service"):
+            systemctl("enable", "--now", name)
+            if name in changed:
+                systemctl("restart", name)
+
+
+def owner() -> tuple[int, int]:
+    c = config()
+    try:
+        uid, gid = int(c["MOTE_UID"]), int(c["MOTE_GID"])
+    except ValueError:
+        raise Failure(f"MOTE_UID and MOTE_GID in {ENV} must be numbers") from None
+    if uid == 0:
+        raise Failure("Mote doesn't run as root. Set MOTE_UID to your own user")
+    return uid, gid
+
+
+def folders() -> None:
+    uid, gid = owner()
+    for path, who, group, mode in (
+        (ETC, 0, 0, 0o755), (ETC / "apps", 0, 0, 0o755), (ETC / "libraries", 0, 0, 0o755), (ETC / "private", 0, gid, 0o750),
+        (OPT, 0, 0, 0o755), (RELEASES, 0, 0, 0o755), (VAR, 0, 0, 0o755),
+        (VAR / "db", uid, gid, 0o750), (VAR / "data", uid, gid, 0o755), (CONTROL, uid, gid, 0o755),
+        (STATUS, 0, 0, 0o755), (BACKUPS, 0, 0, 0o700), (PRIVATE, 0, 0, 0o700),
+    ):
+        path.mkdir(parents=True, exist_ok=True)
+        os.chown(path, who, group)
+        os.chmod(path, mode)
+    make_folder(Path(config()["MOTE_MIRROR"]))
+    token = ETC / "private/github-token"
+    if token.is_file():
+        os.chown(token, 0, gid)
+        os.chmod(token, 0o640)
+
+
+def make_folder(path: Path) -> None:
+    """Makes a folder and any missing parents, all owned by the person. Folders that exist keep their owner and permissions."""
+    if not path.is_absolute():
+        raise Failure(f"{path} has to be a full path")
+    missing = []
+    while not path.exists():
+        missing.append(path)
+        path = path.parent
+    for new in reversed(missing):
+        new.mkdir(mode=0o755)
+        with contextlib.suppress(PermissionError):  # Some file systems have no owners.
+            os.chown(new, *owner())
+
+
+def ask(path: str) -> dict:
+    """Asks Mote itself, never through a proxy."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"http://127.0.0.1:{config()['MOTE_PORT']}{path}", timeout=10) as response:
+        return json.load(response)
+
+
+def wait_healthy(version: str, since: float) -> None:
+    """The web app answers with the right version and stays up, and the worker has started too."""
+    deadline = time.monotonic() + int(config()["MOTE_HEALTH_TIMEOUT"])
+    last = "no answer"
+    good = 0
+    while time.monotonic() < deadline:
+        try:
+            found = ask("/health").get("version")
+            last = f"version {found}"
+            good = good + 1 if found == version else 0
+            if good >= 3:
+                worker = VAR / "data/worker.json"
+                if worker.exists() and worker.stat().st_mtime >= since:
+                    return
+                last = "the web app works, and the background worker doesn't"
+        except (OSError, ValueError) as error:
+            last, good = str(getattr(error, "reason", error)), 0
+        time.sleep(1)
+    raise Failure(f"version {version} did not become healthy ({last})")
+
+
+def start(release: Path, version: str) -> None:
+    since, before = time.time(), compose(release, "ps", "-q", "worker", check=False)
+    compose(release, "up", "-d", "--remove-orphans")
+    # A worker that didn't have to be replaced has shown its sign of life already.
+    same = before.strip() != "" and before == compose(release, "ps", "-q", "worker", check=False)
+    wait_healthy(version, since - 120 if same else since)
+
+
+# --- backups ----------------------------------------------------------------
+
+
+def backup(target: Path) -> Path:
+    """The database, through SQLite's online backup, and the settings. Not the mirror or the library: both can be downloaded again."""
+    staging = target.with_name(f".{target.name}.partial")
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True, mode=0o700)
+    if DB.exists():
+        source, copy = sqlite3.connect(DB, timeout=30), sqlite3.connect(staging / "mote.sqlite3")
+        try:
+            source.backup(copy)
+            copy.execute("PRAGMA journal_mode=DELETE")
+            if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise Failure("the backup failed its integrity check")
+        finally:
+            source.close()
+            copy.close()
+    shutil.copytree(ETC, staging / "etc", ignore=shutil.ignore_patterns("private"))
+    write(staging / "backup.json", json.dumps({"version": installed(), "createdAt": stamp()}))
+    shutil.rmtree(target, ignore_errors=True)
+    os.replace(staging, target)
+    return target
+
+
+def restore_database(source: Path) -> None:
+    """Mote must be stopped. Goes through a temporary file, so a crash leaves the old or the new database."""
+    copy = source / "mote.sqlite3"
+    if not copy.exists():
+        return
+    tmp = DB.with_name(".restore.sqlite3")
+    shutil.copyfile(copy, tmp)
+    os.chown(tmp, *owner())
+    os.chmod(tmp, 0o640)
+    with open(tmp, "rb") as f:
+        os.fsync(f.fileno())
+    for suffix in ("-wal", "-shm"):
+        DB.with_name(DB.name + suffix).unlink(missing_ok=True)
+    os.replace(tmp, DB)
+
+
+def prune_backups() -> None:
+    keep = max(1, int(config()["MOTE_BACKUP_KEEP"]))
+    for prefix in ("daily-", "update-", "manual-"):
+        for old in sorted(BACKUPS.glob(f"{prefix}*"), reverse=True)[keep:]:
+            shutil.rmtree(old)
+
+
+# --- update and rollback ----------------------------------------------------
+
+
+def journal(**changes: object) -> dict:
+    entry = {**read_json(JOURNAL), **changes}
+    write(JOURNAL, json.dumps(entry), 0o600)
+    return entry
+
+
+def record(result: str, old: str | None, new: str, detail: str | None = None) -> None:
+    entry = {"at": stamp(), "from": old, "to": new, "result": result, "detail": detail}
+    history = [entry, *read_json(STATE).get("history", [])][:30]
+    update_state(history=history, lastError=detail if result != "updated" else None)
+
+
+def update(release: dict) -> bool:
+    old, new = installed(), release["version"]
+    if old is None or parse(new) <= parse(old):
+        return False
+    update_state(busy=True)
+    log(f"updating {old} to {new}")
+    try:
+        target = download(release)
+        compose(target, "pull", "--quiet")
+    except Failure as error:
+        # Nothing has changed yet. This is usually the network, so the next check may try again.
+        update_state(busy=False, lastError=f"could not download {new}: {error}")
+        log(f"download failed: {error}")
+        return False
+    crash_point("downloaded")
+    earlier = read_json(JOURNAL)
+    count = earlier.get("interruptions", 0) if earlier.get("new") == new else 0
+    write(JOURNAL, json.dumps({"phase": "started", "old": old, "new": new, "interruptions": count}), 0o600)
+    try:
+        # Stopped, so the backup misses nothing. The library keeps answering.
+        compose(CURRENT.resolve(), "stop", "app", "worker")
+        saved = backup(BACKUPS / f"update-{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{old}")
+        journal(phase="switching", backup=str(saved))
+        crash_point("backed-up")
+        compose(target, "run", "--rm", "--no-deps", "worker", "migrate")
+        crash_point("migrated")
+        activate(target)
+        crash_point("activated")
+        start(target, new)
+        crash_point("healthy")
+        # This process still runs the old code. The new tool must prove it works before it takes over.
+        run(str(target / "motectl"), "self-test", timeout=60)
+        journal(phase="committed")
+    except (Failure, OSError, subprocess.SubprocessError, sqlite3.Error) as error:
+        log(f"update failed: {error}")
+        rollback(str(error) if isinstance(error, Failure) else f"{type(error).__name__}: {error}", broken=True)
+        return False
+    crash_point("committed")
+    finish()
+    return True
+
+
+def finish() -> None:
+    entry = read_json(JOURNAL)
+    record("updated", entry["old"], entry["new"])
+    JOURNAL.unlink(missing_ok=True)
+    update_state(busy=False)
+    log(f"now running {entry['new']}")
+    clean(keep={entry["old"], entry["new"]})
+
+
+def rollback(reason: str, broken: bool) -> None:
+    entry = read_json(JOURNAL)
+    old, new = entry["old"], entry["new"]
+    log(f"restoring {old}")
+    previous, failed = RELEASES / old, RELEASES / new
+    if entry["phase"] == "started":
+        start(previous, old)
+    else:
+        journal(phase="restoring", reason=reason)
+        compose(failed, "rm", "--stop", "--force", "app", "worker", "librarian", check=False, everything=True)
+        crash_point("restoring")
+        restore_database(Path(entry["backup"]))
+        activate(previous)
+        start(previous, old)
+    if broken:
+        update_state(broken=sorted({*read_json(STATE).get("broken", []), new}))
+    record("rolled back", old, new, reason[:500])
+    if broken:
+        JOURNAL.unlink(missing_ok=True)
+    else:
+        journal(phase="idle")  # Keeps the interruption count, so a release that crashes the host isn't retried forever.
+    update_state(busy=False)
+    clean(keep={old})
+    log(f"restored {old}")
+
+
+def recover() -> None:
+    entry = read_json(JOURNAL)
+    phase = entry.get("phase", "idle")
+    if phase == "committed":
+        log("finishing an update that was interrupted after it succeeded")
+        finish()
+    elif phase != "idle":
+        count = int(entry.get("interruptions", 0)) + 1
+        journal(interruptions=count)
+        log(f"found an interrupted update in phase {phase}")
+        if phase == "restoring":
+            rollback(entry.get("reason", "interrupted"), broken=True)
+        else:
+            rollback(f"the update was interrupted ({phase})", broken=count >= MAX_INTERRUPTIONS)
+    if MOVE.exists():
+        finish_move()
+
+
+def image_of(release: Path) -> str:
+    with contextlib.suppress(FileNotFoundError):
+        return (release / "image.env").read_text().split("\n")[0].partition("=")[2]
+    return ""
+
+
+def clean(keep: set[str]) -> None:
+    keep = keep | {installed() or ""}
+    images = {image_of(p) for p in RELEASES.iterdir() if p.name in keep}
+    for path in list(RELEASES.iterdir()):
+        if path.name not in keep:
+            image = image_of(path)
+            if image and image not in images:
+                run("docker", "image", "rm", image, check=False)
+            shutil.rmtree(path, ignore_errors=True)
+    prune_backups()
+
+
+# --- the library folder -----------------------------------------------------
+
+
+def shown(size: float) -> str:
+    return f"{size / GB:.1f} GB"
+
+
+def library_files(folder: Path) -> list[Path]:
+    """Everything the librarian may have put there, as paths inside the folder. Anything else in it isn't Mote's."""
+    return [p.relative_to(folder) for pattern in ("*.zim", f"{PARTIAL}/*") for p in sorted(folder.glob(pattern)) if p.is_file()]
+
+
+def check_folder(folder: Path, size: int) -> None:
+    """Whether the library can live here. `folder` exists."""
+    kind = run("stat", "-f", "-c", "%T", str(folder)).strip()
+    if kind in {"msdos", "vfat"}:
+        raise Failure(f"{folder} is on a FAT32 disk, which can't hold files over 4 GB. The library file is about 49 GB")
+    if kind in {"tmpfs", "ramfs", "overlayfs"}:
+        raise Failure(f"{folder} is on {kind}, which isn't a place to keep files")
+    uid, gid = owner()
+    # From inside the folder, because the container doesn't need to pass through the folders above it either.
+    tried = subprocess.run(
+        ["sh", "-c", "touch .mote-try && rm .mote-try"], cwd=folder, user=uid, group=gid, extra_groups=[], capture_output=True, check=False,
+    )
+    if tried.returncode:
+        raise Failure(f"user {uid} can't write in {folder}. Give it that folder with: sudo chown {uid}:{gid} {folder}")
+    free, keep = shutil.disk_usage(folder).free, float(config()["MOTE_KEEP_FREE_GB"]) * GB
+    if size and free - size < keep:
+        raise Failure(f"{folder} has {shown(free)} free. The library is {shown(size)}, and {shown(keep)} has to stay free")
+
+
+def prepare_library(folder: Path) -> None:
+    write(folder / MARKER, "Mote keeps its library here. Without this file, Mote takes the disk for unmounted.\n")
+    if not (folder / "library.xml").exists():
+        write(folder / "library.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<library version="20110515">\n\n</library>\n')
+    for path in (folder / MARKER, folder / "library.xml"):
+        with contextlib.suppress(PermissionError):
+            os.chown(path, *owner())
+
+
+def library_on(folder: Path | None) -> None:
+    c = config()
+    before = Path(c["MOTE_LIBRARY"]) if c["MOTE_LIBRARY"] else None
+    folder = folder or before
+    if folder is None:
+        raise Failure("say where to keep it: motectl library on /path/to/folder")
+    if before and folder != before and before.is_dir() and library_files(before):
+        raise Failure(f"the library is in {before}. Use: motectl library move {folder}")
+    if before == folder and c["MOTE_LIBRARY_ON"] == "on" and not (folder / MARKER).is_file():
+        raise Failure(f"{folder} isn't the folder Mote set up. If it's on another disk, mount that disk first")
+    make_folder(folder)
+    check_folder(folder, 0)
+    prepare_library(folder)
+    set_config(MOTE_LIBRARY=str(folder), MOTE_LIBRARY_ON="on")
+    report_places()
+    if installed():
+        start(CURRENT.resolve(), installed() or "")
+    log(f"the library is on, in {folder}, with {shown(shutil.disk_usage(folder).free)} free")
+    log("nothing is downloaded yet. Settings shows the size first, and has the button")
+
+
+def library_off() -> None:
+    if installed():
+        compose(CURRENT.resolve(), "rm", "--stop", "--force", "librarian", "kiwix", everything=True)
+    set_config(MOTE_LIBRARY_ON="off")
+    if installed():
+        start(CURRENT.resolve(), installed() or "")
+    log(f"the library is off. Its files are still in {config()['MOTE_LIBRARY']}")
+
+
+def copy_checked(source: Path, target: Path) -> None:
+    """Copies a file and reads the copy back from the disk to compare it."""
+    size, done, told = source.stat().st_size, 0, time.monotonic()
+    digest = hashlib.sha256()
+    with open(source, "rb") as a, open(target, "wb") as b:
+        while chunk := a.read(8 << 20):
+            digest.update(chunk)
+            b.write(chunk)
+            done += len(chunk)
+            if time.monotonic() - told > 10:
+                told = time.monotonic()
+                log(f"  {source.name}: {shown(done)} of {shown(size)}")
+        b.flush()
+        os.fsync(b.fileno())
+        os.posix_fadvise(b.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    log(f"  checking the copy of {source.name}")
+    again = hashlib.sha256()
+    with open(target, "rb") as b:
+        while chunk := b.read(8 << 20):
+            again.update(chunk)
+    if again.digest() != digest.digest():
+        raise Failure(f"the copy of {source.name} differs from the original. The new disk may be faulty")
+    with contextlib.suppress(PermissionError):
+        os.chown(target, *owner())
+    os.chmod(target, 0o644)
+
+
+def can_link(old: Path, new: Path) -> bool:
+    """On one file system the files only need a second name, and nothing has to be copied."""
+    trial = new / ".mote-try"
+    try:
+        os.link(old / MARKER, trial)
+    except OSError:
+        return False
+    trial.unlink()
+    return True
+
+
+def library_move(new: Path) -> None:
+    c = config()
+    if not c["MOTE_LIBRARY"]:
+        raise Failure("there is no library to move. Turn it on with: motectl library on /path/to/folder")
+    old = Path(c["MOTE_LIBRARY"]).resolve()
+    if not new.is_absolute():
+        raise Failure("give the full path of the new folder")
+    new = new.resolve()
+    if not (old / MARKER).is_file():
+        raise Failure(f"{old} isn't there now. If it's on another disk, mount that disk first")
+    if new == old:
+        raise Failure(f"the library is in {old} already")
+    if old in new.parents or new in old.parents:
+        raise Failure("one of the folders is inside the other. Choose a separate folder")
+    if new.exists() and (not new.is_dir() or [p.name for p in new.iterdir() if p.name not in {MOVING, "lost+found"}]):
+        raise Failure(f"{new} isn't an empty folder. Choose a new or an empty one, so nothing of yours is mixed up with it")
+    files = library_files(old)
+    size = sum((old / f).stat().st_size for f in files)
+    existed = new.exists()
+    make_folder(new)
+    try:
+        same = can_link(old, new)
+        check_folder(new, 0 if same else size)
+    except Failure:
+        if not existed:
+            new.rmdir()
+        raise
+    release = CURRENT.resolve()
+    log(f"moving {shown(size)} from {old} to {new}")
+    write(MOVE, json.dumps({"phase": "copying", "old": str(old), "new": str(new)}), 0o600)
+    # Only the librarian stops: searches keep working from the old folder while the files are copied.
+    compose(release, "stop", "librarian", check=False, everything=True)
+    try:
+        staging = new / MOVING
+        shutil.rmtree(staging, ignore_errors=True)
+        (staging / PARTIAL).mkdir(parents=True)
+        for file in files:
+            if same:
+                os.link(old / file, staging / file)  # The same file under a second name, so nothing is copied.
+            else:
+                copy_checked(old / file, staging / file)
+        crash_point("copied")
+        for file in files:
+            (new / file).parent.mkdir(exist_ok=True)
+            os.replace(staging / file, new / file)
+        with contextlib.suppress(PermissionError):
+            if (new / PARTIAL).exists():
+                os.chown(new / PARTIAL, *owner())
+        shutil.rmtree(staging)
+        shutil.copyfile(old / "library.xml", new / "library.xml")
+        prepare_library(new)
+        sync_folder(new)
+    except OSError as error:
+        finish_move()
+        raise Failure(f"the move failed, and the library is still in {old}: {error}") from None
+    except Failure:
+        finish_move()
+        raise
+    write(MOVE, json.dumps({"phase": "switching", "old": str(old), "new": str(new)}), 0o600)
+    set_config(MOTE_LIBRARY=str(new))
+    crash_point("switched")
+    finish_move()
+
+
+def library_answers() -> bool:
+    """Whether Mote gets its articles from the new folder, for up to two minutes."""
+    until = time.monotonic() + 120
+    while time.monotonic() < until:
+        with contextlib.suppress(OSError, ValueError):
+            if any(ask(f"/api/suggest?q={start}").get("titles") for start in ("wat", "a", "the")):
+                return True
+        time.sleep(2)
+    return False
+
+
+def finish_move() -> None:
+    """The end of a move, also after a power cut: either everything is in the new folder, or it is as it was."""
+    entry = read_json(MOVE)
+    if not entry:
+        return
+    old, new, release = Path(entry["old"]), Path(entry["new"]), CURRENT.resolve()
+    on = config()["MOTE_LIBRARY_ON"] == "on"
+    if entry["phase"] == "switching" and Path(config()["MOTE_LIBRARY"]) == new:
+        if not (new / MARKER).is_file():
+            log(f"{new} isn't there now, so the move from {old} waits until its disk is back")
+            return
+        compose(release, "up", "-d", "--remove-orphans")
+        wanted = on and any(f.suffix == ".zim" and len(f.parts) == 1 for f in library_files(new))
+        if not wanted or library_answers():
+            remove_library(old)
+            MOVE.unlink()
+            report_places()
+            log(f"the library is in {new} now, and the old copy is gone")
+            return
+        set_config(MOTE_LIBRARY=str(old))
+        log(f"the library doesn't answer from {new}, so it goes back to {old}")
+        failed = True
+    else:
+        failed = False
+    remove_library(new)
+    MOVE.unlink()
+    compose(release, "up", "-d", "--remove-orphans")
+    if failed:
+        raise Failure(f"nothing was lost, and the library is still in {old}. See: docker logs mote-kiwix-1")
+
+
+def library_speed() -> None:
+    """Asks what a person might, through Mote itself, and shows how long the answers took."""
+    words = ("glacier", "honey bee", "battle of hastings", "how do vaccines work", "ada lovelace", "ac/dc", "plate tectonics", "stockholm",
+             "why is the sky blue", "photosynthesis", "tcp congestion control", "baltic sea", "jazz piano", "black hole", "sourdough bread")
+
+    def measure(path: str, queries: list[str]) -> str:
+        took = []
+        for query in queries:
+            began = time.monotonic()
+            try:
+                ask(path + urllib.parse.quote(query))
+                took.append((time.monotonic() - began) * 1000)
+            except urllib.error.HTTPError as error:
+                raise Failure(f"no answer for {query!r}: {json.loads(error.read() or b'{}').get('error', error.code)}") from None
+            except OSError as error:
+                raise Failure(f"no answer for {query!r}: {error}") from None
+        took.sort()
+        return f"half within {took[len(took) // 2]:.0f} ms, nine in ten within {took[len(took) * 9 // 10]:.0f} ms, slowest {took[-1]:.0f} ms"
+
+    log(f"Titles while typing    {measure('/api/suggest?q=', [w[:n] for w in words for n in (3, 5, len(w))])}")
+    log(f"Full-text search       {measure('/api/search/wikipedia?q=', list(words))}")
+    log(f"The same search again  {measure('/api/search/wikipedia?q=', list(words))}")
+
+
+def remove_library(folder: Path) -> None:
+    """Removes what Mote put in a folder, and the folder itself if nothing else is in it."""
+    for file in library_files(folder):
+        (folder / file).unlink()
+    for name in (MARKER, "library.xml"):
+        (folder / name).unlink(missing_ok=True)
+    shutil.rmtree(folder / MOVING, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        (folder / PARTIAL).rmdir()
+    with contextlib.suppress(OSError):
+        folder.rmdir()
+
+
+# --- service checks ---------------------------------------------------------
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_: object) -> None:
+        return None
+
+
+def look(address: str, insecure: bool) -> dict:
+    """One check. Any answer below 500 means the service is up, also a login page or a redirect."""
+    context = ssl.create_default_context()
+    if insecure:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context), NoRedirect)
+    began = time.monotonic()
+    try:
+        with opener.open(urllib.request.Request(address, headers={"User-Agent": "motectl"}), timeout=8) as response:
+            code = response.status
+    except urllib.error.HTTPError as error:
+        code = error.code
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        reason = getattr(error, "reason", error)
+        if isinstance(reason, socket.gaierror):
+            return {"state": "unknown", "why": "Its name can't be looked up"}
+        if isinstance(reason, ssl.SSLError):
+            return {"state": "unknown", "why": "Its certificate isn't valid"}
+        if isinstance(reason, ConnectionRefusedError):
+            return {"state": "down", "why": "Connection refused"}
+        if isinstance(reason, TimeoutError):
+            return {"state": "down", "why": "No answer within 8 seconds"}
+        if isinstance(reason, ValueError):
+            return {"state": "unknown", "why": "The address of its check isn't valid"}
+        return {"state": "down", "why": getattr(reason, "strerror", None) or "It closed the connection"}
+    if code >= 500:
+        return {"state": "down", "why": f"It answers with error {code}"}
+    return {"state": "up", "ms": round((time.monotonic() - began) * 1000)}
+
+
+def probe() -> None:
+    """Runs on the host, because a container can't reach what listens on the host's 127.0.0.1."""
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string((ETC / "services.ini").read_text())
+    except FileNotFoundError:
+        return
+    except configparser.Error as error:
+        raise Failure(f"services.ini: {str(error).splitlines()[0]}") from None
+    asked = {name: parser[name] for name in parser.sections() if parser[name].get("check")}
+    before, results = read_json(STATUS / "services.json"), {}
+    with ThreadPoolExecutor(16) as pool:
+        found = pool.map(lambda s: look(s["check"], s.get("insecure", "").lower() in {"yes", "true", "1"}), asked.values())
+        for name, result in zip(asked, found, strict=True):
+            earlier = before.get(name, {})
+            since = earlier.get("since") if earlier.get("state") == result["state"] else None
+            results[name] = {**result, "at": stamp(), "since": since or stamp()}
+    write(STATUS / "services.json", json.dumps(results))
+
+
+# --- scheduled work ---------------------------------------------------------
+
+
+def in_bytes(text: str) -> int:
+    match = re.match(r"([\d.]+)\s*([kMGT]?)B", text)
+    return int(float(match[1]) * {"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12}[match[2]]) if match else 0
+
+
+def report_places() -> None:
+    """Where the large files are on the host, and how much Docker itself takes. The app can't see either from its container."""
+    c = config()
+    write(STATUS / "folders.json", json.dumps({"mirror": c["MOTE_MIRROR"], "library": c["MOTE_LIBRARY"] or None}))
+    with contextlib.suppress(Failure, OSError, subprocess.SubprocessError):
+        root = run("docker", "info", "--format", "{{.DockerRootDir}}", timeout=30).strip()
+        used = sum(in_bytes(line) for line in run("docker", "system", "df", "--format", "{{.Size}}", timeout=120).splitlines())
+        write(STATUS / "docker.json", json.dumps({"root": root, "used": used, "free": shutil.disk_usage(root).free}))
+
+
+def check_release() -> dict | None:
+    try:
+        release = latest_release()
+    except (Failure, KeyError, ValueError) as error:
+        update_state(lastCheck=stamp(), checkedAt=time.time(), lastError=f"update check failed: {error}")
+        log(f"check failed: {error}")
+        return None
+    error = read_json(STATE).get("lastError")
+    keep = error if error and not error.startswith(("update check failed", "could not download")) else None
+    update_state(lastCheck=stamp(), checkedAt=time.time(), available=release["version"], lastError=keep)
+    return release
+
+
+def in_window(spec: str, now: datetime) -> bool:
+    match = re.match(r"^(\d\d):(\d\d)-(\d\d):(\d\d)$", spec)
+    if not match:
+        raise Failure(f"MOTE_UPDATE_WINDOW {spec!r} is not HH:MM-HH:MM")
+    a, b, c, d = map(int, match.groups())
+    begin, end, at = a * 60 + b, c * 60 + d, now.hour * 60 + now.minute
+    return begin <= at < end if begin <= end else at >= begin or at < end
+
+
+def taken(name: str) -> bool:
+    """A request is only the existence of a file. Its content is never read."""
+    path = CONTROL / f"request-{name}"
+    if not os.path.lexists(path):
+        return False
+    path.unlink()
+    return True
+
+
+def auto_enabled() -> bool:
+    try:
+        fd = os.open(CONTROL / "auto-update", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return True
+    try:
+        return os.read(fd, 16).strip() != b"off"
+    finally:
+        os.close(fd)
+
+
+def keep_running() -> None:
+    """Starts what isn't running. Docker does this itself after a boot, unless a disk came up later than Docker."""
+    c = config()
+    wanted = {"app", "worker"} | ({"librarian", "kiwix"} if library_ready(c) else set())
+    running = set(compose(CURRENT.resolve(), "ps", "--services", "--status", "running", check=False, everything=True).split())
+    if not wanted <= running:
+        log(f"starting {', '.join(sorted(wanted - running))}")
+        compose(CURRENT.resolve(), "up", "-d", "--remove-orphans")
+
+
+def tick() -> None:
+    wants_update, wants_check = taken("update"), taken("check")
+    recover()
+    keep_running()
+    report_places()
+    c, state, now = config(), read_json(STATE), time.time()
+    today = f"{datetime.now():%Y%m%d}"
+    if datetime.now().hour >= int(c["MOTE_BACKUP_HOUR"]) and not (BACKUPS / f"daily-{today}").exists():
+        backup(BACKUPS / f"daily-{today}")
+        prune_backups()
+        log("daily backup done")
+    due = now - state.get("checkedAt", 0) >= float(c["MOTE_CHECK_HOURS"]) * 3600
+    ready = state.get("available")
+    pending = bool(ready) and ready != installed() and ready not in state.get("broken", [])
+    open_now = auto_enabled() and in_window(c["MOTE_UPDATE_WINDOW"], datetime.now())
+    if wants_update or wants_check or due or (pending and open_now):
+        release = check_release()
+        if release:
+            broken = release["version"] in read_json(STATE).get("broken", [])
+            if wants_update or (open_now and not broken):  # "Update" on the page may retry a release that failed before.
+                update(release)
+
+
+@contextlib.contextmanager
+def lock():
+    """One lock for updates, backups, restores and moves. The kernel drops it if the process dies."""
+    PRIVATE.mkdir(parents=True, exist_ok=True)
+    with open(PRIVATE / "lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def install(version: str, image: str, bundle: Path) -> None:
+    folders()
+    if installed() == version:
+        target = CURRENT.resolve()
+    elif installed() is not None:
+        raise Failure(f"{installed()} is already installed, and updates itself. To force one, run `motectl update`")
+    else:
+        parse(version)
+        if not IMAGE.match(image):
+            raise Failure("the image must be pinned by digest")
+        target = unpack(version, image, bundle.read_bytes())
+    c = config()
+    if c["MOTE_LIBRARY_ON"] == "on":
+        folder = Path(c["MOTE_LIBRARY"])
+        if installed() is None or (folder / MARKER).is_file():
+            make_folder(folder)
+            check_folder(folder, 0)
+            prepare_library(folder)
+    report_places()
+    compose(target, "pull", "--quiet")
+    compose(target, "run", "--rm", "--no-deps", "worker", "migrate")
+    start(target, version)
+    update_state()
+    activate(target)
+    log(f"Mote {version} is running on 127.0.0.1:{c['MOTE_PORT']}")
+
+
+def restore(source: Path) -> None:
+    source = source.resolve(strict=True)
+    release = CURRENT.resolve()
+    backup(BACKUPS / f"manual-{datetime.now(UTC):%Y%m%dT%H%M%SZ}-before-restore")
+    compose(release, "stop", "app", "worker")
+    try:
+        restore_database(source)
+        compose(release, "run", "--rm", "--no-deps", "worker", "migrate")
+    finally:
+        start(release, installed() or "")
+    log(f"restored {source.name}")
+
+
+def self_test() -> None:
+    in_window(config()["MOTE_UPDATE_WINDOW"], datetime.now())
+    compose(Path(__file__).resolve().parent, "config", "--quiet", everything=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="motectl", description="Manage Mote on this server.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("tick", help="do whatever is due (run by systemd)")
+    commands.add_parser("probe", help="check the services in services.ini (run by systemd)")
+    commands.add_parser("status", help="show the installed version and recent updates")
+    commands.add_parser("check", help="check for a release now")
+    commands.add_parser("update", help="update now, also outside the window")
+    commands.add_parser("apply", help="use changed settings from mote.env")
+    commands.add_parser("backup", help="back up now")
+    commands.add_parser("self-test", help="check that this version of the tool works")
+    p = commands.add_parser("restore", help="restore the database from a backup directory")
+    p.add_argument("path", type=Path)
+    p = commands.add_parser("library", help="turn the library on or off, or move it to another folder")
+    actions = p.add_subparsers(dest="action", required=True)
+    q = actions.add_parser("on", help="turn it on. Nothing is downloaded until you ask for it in Settings")
+    q.add_argument("path", type=Path, nargs="?")
+    actions.add_parser("off", help="stop it and keep its files")
+    q = actions.add_parser("move", help="move the files to another folder, check them, then remove the old ones")
+    q.add_argument("path", type=Path)
+    actions.add_parser("speed", help="measure how fast it answers")
+    p = commands.add_parser("install", help="first install (used by install.sh)")
+    p.add_argument("--version", required=True)
+    p.add_argument("--image", required=True)
+    p.add_argument("--bundle", type=Path, required=True)
+    args = parser.parse_args()
+    if args.command == "self-test":
+        self_test()
+        return 0
+    if args.command == "library" and args.action == "speed":
+        library_speed()
+        return 0
+    if args.command == "status":
+        c = config()
+        print(json.dumps({
+            "installed": installed(), "mirror": c["MOTE_MIRROR"], "library": c["MOTE_LIBRARY"] if c["MOTE_LIBRARY_ON"] == "on" else "off",
+            "journal": read_json(JOURNAL), **read_json(STATE),
+        }, indent=2))
+        return 0
+    if os.geteuid() != 0:
+        print("run motectl with sudo", file=sys.stderr)
+        return 1
+    if args.command == "probe":  # Without the lock, so a long update or move doesn't stop the checks.
+        probe()
+        return 0
+    with lock():
+        if args.command == "tick":
+            tick()
+        elif args.command == "install":
+            install(args.version, args.image, args.bundle)
+        else:
+            recover()
+            if args.command == "check":
+                release = check_release()
+                if release:
+                    log(f"installed {installed()}, newest {release['version']}")
+            elif args.command == "update":
+                release = check_release()
+                if release and not update(release):
+                    log(f"running {installed()}")
+            elif args.command == "apply":
+                folders()
+                report_places()
+                start(CURRENT.resolve(), installed() or "")
+                log("the settings are in use")
+            elif args.command == "backup":
+                log(str(backup(BACKUPS / f"manual-{datetime.now(UTC):%Y%m%dT%H%M%SZ}")))
+            elif args.command == "restore":
+                restore(args.path)
+            elif args.command == "library":
+                if args.action == "on":
+                    library_on(args.path)
+                elif args.action == "off":
+                    library_off()
+                else:
+                    library_move(args.path)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Failure as failure:
+        print(f"error: {failure}", file=sys.stderr)
+        sys.exit(1)
