@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.1.3 (unreleased)
+## 0.1.3 (2026-12-23)
 
 - Settings can ask for a sign-in. Everyone else is a guest, and search, websites, downloads and the library never ask.
 - `motectl login` sets up a login server of your own (Authelia) for it, which your other websites can use later. Nothing changes until you turn it on.
+- Article titles show up faster while you type, because Kiwix is asked once instead of twice.
 
 ## 0.1.2 (2026-12-23)
 
