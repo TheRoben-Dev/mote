@@ -49,7 +49,7 @@ def status(config: Config, now: float | None = None) -> tuple[list[dict[str, Any
     for service in services:
         result = results.get(service["id"]) or {}
         at = result.get("at")
-        fresh = bool(at) and now - datetime.fromisoformat(at).timestamp() < FRESH
+        fresh = isinstance(at, str) and now - datetime.fromisoformat(at).timestamp() < FRESH
         why = result.get("why") if fresh else "The last check is too old" if at else "Never checked"
         if not service["checked"]:
             fresh, why = False, "No check is set up"

@@ -169,7 +169,8 @@ def script(app: App, summary: dict[str, Any], support: dict[str, str], store: st
     root = '  [ "$(id -u)" != 0 ] || fail "run this as yourself, not as root. It installs into your home folder"'
     values = {
         "NAME": app.name, "VERSION": version, "ID": app.id, "STORE": quote(store), "OPTIONS": "\n".join(options),
-        "STEAM": ' steam=""' if how.get("steam") else "", "USER": root if kind != "binary" else "", "TOOLS": {"binary": "sudo", "appimage": "awk"}.get(kind, "tar gzip awk"), "ARCH": arch_check,
+        "STEAM": ' steam=""' if how.get("steam") else "", "USER": root if kind != "binary" else "",
+        "TOOLS": {"binary": "sudo", "appimage": "awk"}.get(kind, "tar gzip awk"), "ARCH": arch_check,
         "NEED": str(need), "NEED_MB": str(max(1, need // 1000)),
         "AFTER": f"say {quote(named(how['after']))}" if how.get("after") else "say Done.", "QNAME": quote(app.name), "QTAGLINE": quote(app.tagline),
     }
