@@ -773,7 +773,7 @@ def library_speed() -> None:
                 ask(path + urllib.parse.quote(query))
                 took.append((time.monotonic() - began) * 1000)
             except urllib.error.HTTPError as error:
-                raise Failure(f"no answer for {query!r}: {json.loads(error.read() or b'{}').get('error', error.code)}") from None
+                raise Failure(f"no answer for {query!r}: error {error.code}, {error.read(300).decode(errors='replace')}") from None
             except OSError as error:
                 raise Failure(f"no answer for {query!r}: {error}") from None
         took.sort()

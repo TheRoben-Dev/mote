@@ -4,6 +4,7 @@
 
 - The home page is now a start page: Mote, the search box, shortcuts to all your websites, and downloads for the device you're on.
 - Services are now called websites. Each one shows its own icon, which your server fetches from the website itself, and opens with one click.
+- Searching the full Wikipedia no longer fails when there are a thousand results or more.
 - `icon` in services.ini sets another picture for a website.
 - Everything is a size smaller on computers, handhelds and TVs, so more fits on the screen. Phones and tablets stay as they were.
 - The dots around Mote that aren't lit are no longer drawn, so the square it lives in can't be seen.
