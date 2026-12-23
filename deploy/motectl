@@ -35,6 +35,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 ETC, OPT, VAR = Path("/etc/mote"), Path("/opt/mote"), Path("/var/lib/mote")
@@ -804,13 +805,17 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def look(address: str, insecure: bool) -> dict:
-    """One check. Any answer below 500 means the service is up, also a login page or a redirect."""
+def visitor(insecure: bool, redirects: urllib.request.HTTPRedirectHandler) -> urllib.request.OpenerDirector:
     context = ssl.create_default_context()
     if insecure:
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context), NoRedirect)
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context), redirects)
+
+
+def look(address: str, insecure: bool) -> dict:
+    """One check. Any answer below 500 means the service is up, also a login page or a redirect."""
+    opener = visitor(insecure, NoRedirect())
     began = time.monotonic()
     try:
         with opener.open(urllib.request.Request(address, headers={"User-Agent": "motectl"}), timeout=8) as response:
@@ -835,6 +840,149 @@ def look(address: str, insecure: bool) -> dict:
     return {"state": "up", "ms": round((time.monotonic() - began) * 1000)}
 
 
+def trusting(section: configparser.SectionProxy) -> bool:
+    return section.get("insecure", "").lower() in {"yes", "true", "1"}
+
+
+# --- the websites' own icons ---
+
+ICON_LIMIT = 1_000_000
+ICON_AGAIN, ICON_RETRY = 7 * 86400, 3600
+
+
+class SameSite(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only within the website, so an icon never comes from a sign-in page or a server elsewhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return super().redirect_request(req, fp, code, msg, headers, newurl) if same_site(req.full_url, newurl) else None
+
+
+def same_site(a: str, b: str) -> bool:
+    one, two = urllib.parse.urlsplit(a), urllib.parse.urlsplit(b)
+    if two.scheme not in {"http", "https"} or one.hostname != two.hostname:
+        return False
+    # Another port on the same machine is another website, except for the step from http to https.
+    return one.port == two.port or (one.scheme == "http" and two.scheme == "https" and one.port in {None, 80} and two.port in {None, 443})
+
+
+class IconLinks(HTMLParser):
+    """The icons a page names, with the sharpest first."""
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.base, self.found = page, []  # type: ignore[var-annotated]
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {k: v or "" for k, v in attrs}
+        rel = a.get("rel", "").lower().split()
+        if tag == "base" and a.get("href"):
+            self.base = urllib.parse.urljoin(self.base, a["href"])
+        elif tag == "link" and a.get("href") and ("icon" in rel or "apple-touch-icon" in rel):
+            sizes = [int(n) for n in re.findall(r"(\d+)x\d+", a.get("sizes", "").lower())]
+            vector = ".svg" in a["href"].lower() or "svg" in a.get("type", "")
+            self.found.append((1000 if vector else max(sizes, default=150 if "apple-touch-icon" in rel else 16), a["href"].strip()))
+
+    def addresses(self) -> list[str]:
+        ordered = [urllib.parse.urljoin(self.base, href) for _, href in sorted(self.found, key=lambda f: -f[0])]
+        return list(dict.fromkeys(ordered))[:4]
+
+
+def picture_kind(content: bytes) -> str | None:
+    """What a file really is. Many websites answer with their start page where an icon should be."""
+    starts = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif", b"\0\0\1\0": "ico"}
+    if kind := next((k for start, k in starts.items() if content.startswith(start)), None):
+        return kind
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "webp"
+    head = re.sub(rb"<!--.*?-->|<\?.*?\?>|<!DOCTYPE svg.*?>", b"", content[:20_000].removeprefix(b"\xef\xbb\xbf"), flags=re.S | re.I)
+    return "svg" if re.match(rb"\s*<svg[\s>]", head) else None
+
+
+def find_icon(section: configparser.SectionProxy) -> tuple[str, bytes] | None:
+    """The icon set in services.ini, or else the one the website itself shows in a browser tab."""
+    opener, until = visitor(trusting(section), SameSite()), time.monotonic() + 15
+
+    def fetch(address: str) -> tuple[str, bytes]:
+        left = until - time.monotonic()
+        if left <= 0 or urllib.parse.urlsplit(address).scheme not in {"http", "https"}:
+            return address, b""
+        try:
+            with opener.open(urllib.request.Request(address, headers={"User-Agent": "motectl"}), timeout=min(4, left)) as response:
+                return response.url, response.read(ICON_LIMIT + 1)
+        except urllib.error.HTTPError as error:  # A login page often comes with a 401, and has the icon as well.
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                return error.url or address, error.read(ICON_LIMIT + 1)
+        except (OSError, ValueError, http.client.HTTPException):
+            pass
+        return address, b""
+
+    def picture(content: bytes) -> tuple[str, bytes] | None:
+        kind = picture_kind(content) if len(content) <= ICON_LIMIT else None
+        return (kind, content) if kind else None
+
+    if own := section.get("icon"):
+        if not own.startswith("/"):
+            return picture(fetch(own)[1])
+        try:
+            with open(own, "rb") as file:
+                return picture(file.read(ICON_LIMIT + 1))
+        except OSError:
+            return None
+    # The address people open comes first. The one for the check can answer when this server can't reach the other.
+    pages = [section.get("open", "")]
+    if check := section.get("check"):
+        pages.append(urllib.parse.urljoin(check, "/"))
+    for page in pages:
+        address, content = fetch(page)
+        if not content:
+            continue
+        links = IconLinks(address)
+        with contextlib.suppress(ValueError):
+            links.feed(content.decode("utf-8", "replace"))
+        with contextlib.suppress(ValueError):
+            for icon in [*links.addresses(), urllib.parse.urljoin(address, "/favicon.ico")]:
+                if icon.startswith("data:image/") and len(icon) < ICON_LIMIT:
+                    with urllib.request.urlopen(icon) as response:
+                        found = picture(response.read())
+                else:
+                    found = picture(fetch(icon)[1]) if same_site(address, icon) else None
+                if found:
+                    return found
+    return None
+
+
+def collect_icons(sections: dict[str, configparser.SectionProxy]) -> None:
+    """Keeps a copy of each website's icon, so the page never has to ask the website itself. Looks again once a week."""
+    index, now = STATUS / "icons.json", time.time()
+    before = read_json(index)
+    icons = {}
+    due = {}
+    for name, section in sections.items():
+        source = [section.get(key, "") for key in ("icon", "open", "check")]
+        known = before.get(name, {})
+        if known.get("source") != source:
+            known = {"source": source, "file": None, "tried": 0}
+        icons[name] = known
+        if now - known["tried"] > (ICON_AGAIN if known["file"] else ICON_RETRY):
+            due[name] = section
+            known["tried"] = now
+    if not due and icons == before:
+        return
+    # Written before the search too, so a website that hangs isn't asked again every minute.
+    write(index, json.dumps(icons))
+    with ThreadPoolExecutor(16) as pool:
+        for name, found in zip(due, pool.map(find_icon, due.values()), strict=True):
+            if found:
+                file = f"{hashlib.sha256(found[1]).hexdigest()[:32]}.{found[0]}"
+                write(STATUS / "icons" / file, found[1])
+                icons[name]["file"] = file
+    write(index, json.dumps(icons))
+    used = {icon["file"] for icon in icons.values()}
+    for file in (STATUS / "icons").glob("*"):
+        if file.name not in used:
+            file.unlink()
+
+
 def probe() -> None:
     """Runs on the host, because a container can't reach what listens on the host's 127.0.0.1."""
     parser = configparser.ConfigParser(interpolation=None)
@@ -847,12 +995,13 @@ def probe() -> None:
     asked = {name: parser[name] for name in parser.sections() if parser[name].get("check")}
     before, results = read_json(STATUS / "services.json"), {}
     with ThreadPoolExecutor(16) as pool:
-        found = pool.map(lambda s: look(s["check"], s.get("insecure", "").lower() in {"yes", "true", "1"}), asked.values())
+        found = pool.map(lambda s: look(s["check"], trusting(s)), asked.values())
         for name, result in zip(asked, found, strict=True):
             earlier = before.get(name, {})
             since = earlier.get("since") if earlier.get("state") == result["state"] else None
             results[name] = {**result, "at": stamp(), "since": since or stamp()}
     write(STATUS / "services.json", json.dumps(results))
+    collect_icons({name: parser[name] for name in parser.sections()})
 
 
 # --- scheduled work ---------------------------------------------------------

@@ -6,7 +6,7 @@ const box = (page: Page) => page.getByRole("combobox", { name: "Search everythin
 const active = (page: Page): Promise<string> => page.evaluate(() => document.activeElement?.textContent ?? "");
 const device = async (page: Page, id: string): Promise<void> => { await page.addInitScript((d) => localStorage.setItem("mote.device", d), id); };
 
-const PAGES = ["/", "/apps", "/app/nightgrid", "/app/library-hub", "/app/lightcone-tv", "/app/photon-orchestrator", "/services", "/updates", "/settings", "/search?q=lightcone", "/search?q=glacier", "/search?q=qqqqzzz", "/read/wikipedia-en/Glacier", "/docs/trailnet/README.md", "/mote", "/nothing/here"];
+const PAGES = ["/", "/apps", "/app/nightgrid", "/app/library-hub", "/app/lightcone-tv", "/app/photon-orchestrator", "/websites", "/updates", "/settings", "/search?q=lightcone", "/search?q=glacier", "/search?q=qqqqzzz", "/read/wikipedia-en/Glacier", "/docs/trailnet/README.md", "/mote", "/nothing/here"];
 for (const path of PAGES) {
   test(`${path} has no errors, no accessibility problems and nothing outside a phone's screen`, async ({ page }) => {
     const errors: string[] = [];
@@ -75,13 +75,28 @@ test("a TV app has a short address and a code", async ({ page }) => {
   await expect(page.getByRole("img", { name: /QR code/ })).toBeVisible();
 });
 
-test("services show their state, and always an Open button", async ({ page }) => {
-  await page.goto("/services");
-  for (const [name, state] of [["Plex", "Up"], ["Fireshare", "Down"], ["Lightcone Server", "Unknown"], ["NAS", "Unknown"]] as const) {
-    const row = page.locator(".svc", { hasText: name }).first();
-    await expect(row).toContainText(state);
-    await expect(row.getByRole("link", { name: `Open ${name}, in a new tab` })).toBeVisible();
+test("websites are one click away on the home page, whether they are up or not", async ({ page }) => {
+  for (const path of ["/", "/websites", "/services"]) {
+    await page.goto(path);
+    for (const [name, state] of [["Plex", "Up"], ["Fireshare", "Down"], ["Lightcone Server", "Unknown"], ["NAS", "Unknown"]] as const) {
+      const link = page.locator("a.site", { hasText: name }).first();
+      await expect(link).toHaveAttribute("href", /^http:/);
+      await expect(link).toHaveAttribute("target", "_blank");
+      await expect(link).toHaveAccessibleName(new RegExp(`^${name} ?, .+\\.test.*, ${state}.*, opens in a new tab$`));
+    }
   }
+});
+
+test("the home page has the search, the websites and the downloads on the first screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await expect(box(page)).toBeInViewport();
+  for (const name of ["Plex", "NAS"]) await expect(page.locator("a.site", { hasText: name })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".line").nth(3)).toBeInViewport({ ratio: 1 });
+  // A website's own icon, with a light square behind a black one. One without an icon gets its first letter.
+  await expect(page.locator("a.site", { hasText: "Plex" }).locator("img")).toHaveClass("icon");
+  await expect(page.locator("a.site", { hasText: "Portainer" }).locator("img")).toHaveClass("icon plate");
+  await expect(page.locator("a.site", { hasText: "NAS" }).locator(".letter")).toHaveText("N");
 });
 
 test("typing shows apps at once, and articles never move them", async ({ page }) => {

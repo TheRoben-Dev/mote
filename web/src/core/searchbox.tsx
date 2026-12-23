@@ -8,7 +8,7 @@ import { prepare } from "./results";
 import { navigate, useAddress } from "./router";
 import { useCatalogue, useServices } from "./store";
 import type { Title } from "./types";
-import { Icon } from "./ui";
+import { Icon, SiteIcon } from "./ui";
 
 const TITLES = 5;
 interface Option { id: string; open: () => void; row: JSX.Element }
@@ -80,7 +80,7 @@ export function SearchBox({ still }: { still: boolean }): JSX.Element {
       id: `app-${item.id}`, open: go(`/app/${item.id}`), row: <><Icon app={item} size={32} /><span class="name">{item.name}</span><span class="mono">{item.version ?? "App"}</span></>,
     }));
     for (const { item } of findServices(services ?? [], query).filter((s) => !s.item.app || !known.has(s.item.app)).slice(0, 2)) {
-      list.push({ id: `service-${item.id}`, open: () => { window.open(item.open, "_blank", "noopener"); setOpen(false); }, row: <><span class="blank" /><span class="name">{item.name}</span><span class="mono">Service, opens in a new tab</span></> });
+      list.push({ id: `service-${item.id}`, open: () => { window.open(item.open, "_blank", "noopener"); setOpen(false); }, row: <><SiteIcon service={item} size={32} /><span class="name">{item.name}</span><span class="mono">Website, opens in a new tab</span></> });
     }
     return list;
   }, [query, shop, services]);
@@ -132,7 +132,7 @@ export function SearchBox({ still }: { still: boolean }): JSX.Element {
             onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); input.current?.blur(); o.open(); }}>{o.row}</li>
         ))}
       </ul>
-      <span class="say" role="status">{shown ? `${count(options.length)} apps and services, ${count(found.length)} articles` : ""}</span>
+      <span class="say" role="status">{shown ? `${count(options.length)} apps and websites, ${count(found.length)} articles` : ""}</span>
     </div>
   );
 }

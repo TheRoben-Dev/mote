@@ -59,7 +59,7 @@ sw.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== location.origin) return;
   if (SAVED.test(url.pathname)) { event.respondWith(fresh(event.request)); return; }
-  if (url.pathname.startsWith("/pictures/")) { event.respondWith(permanent(event.request)); return; }
+  if (/^\/(pictures|site-icons)\//.test(url.pathname)) { event.respondWith(permanent(event.request)); return; }
   // Downloads, scripts and everything else the server answers itself.
   if (/^\/(api|files|install|d)\/|^\/health$/.test(url.pathname)) return;
   const key = event.request.mode === "navigate" ? "/" : url.pathname;

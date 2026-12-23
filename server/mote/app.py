@@ -38,6 +38,7 @@ TYPES = {
     ".deb": "application/vnd.debian.binary-package", ".rpm": "application/x-rpm", ".appimage": "application/vnd.appimage",
     ".gz": "application/gzip", ".wgt": "application/widget", ".apk": "application/vnd.android.package-archive", ".sh": "text/x-shellscript",
 }
+ICONS = {".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".ico": "image/x-icon", ".webp": "image/webp", ".svg": "image/svg+xml"}
 CSP = (
     b"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; "
     b"frame-ancestors 'none'; form-action 'self'"
@@ -383,6 +384,15 @@ def create_app(config: Config | None = None) -> Starlette:
             return problem("not_found", 404)
         return FileResponse(path, media_type="image/webp", headers={"Cache-Control": IMMUTABLE})
 
+    async def site_icon(request: Request) -> Response:
+        """A website's own icon. The host fetched it, so it is treated as a file from a stranger."""
+        name = request.path_params["name"]
+        path = config.status / "icons" / name
+        if not re.fullmatch(r"[0-9a-f]{32}\.(png|jpg|gif|ico|webp|svg)", name) or not path.is_file():
+            return problem("not_found", 404)
+        headers = {"Cache-Control": IMMUTABLE, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
+        return FileResponse(path, media_type=ICONS[path.suffix], headers=headers)
+
     async def static(request: Request) -> Response:
         root = config.static.resolve()
         path = (root / request.path_params["path"]).resolve()
@@ -424,6 +434,7 @@ def create_app(config: Config | None = None) -> Starlette:
         ("/install/{app}", install, "GET"),
         ("/d/{app}", short, "GET"),
         ("/pictures/{name}", picture, "GET"),
+        ("/site-icons/{name}", site_icon, "GET"),
         ("/{path:path}", static, "GET"),
     ]
     return Starlette(

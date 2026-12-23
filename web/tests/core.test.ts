@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { next } from "../src/core/arrows";
 import { DEVICES, guess, offer, runsOn } from "../src/core/device";
 import { edition, size, time } from "../src/core/format";
-import { close, findApps, findServices } from "../src/core/match";
+import { address, close, findApps, findServices } from "../src/core/match";
 import type { App, AppFile, Service } from "../src/core/types";
 
 const file = (platform: string, extra = false): AppFile => ({ name: `x-${platform}`, size: 1e6, platform, arch: null, label: platform, needs: null, extra, mirrored: true, sha256: "0", proof: null, url: "/x", github: null });
@@ -11,7 +11,7 @@ const app = (name: string, platforms: string[] = [], more: Partial<App> = {}): A
   icon: null, version: "1.0.0", date: "2026-12-01", test: false, headline: "", source: "", private: false, install: null, steam: false,
   lines: [{ label: null, version: "1.0.0", date: "2026-12-01", test: false, headline: "", files: platforms.map((p) => file(p)) }], ...more,
 });
-const service = (id: string, more: Partial<Service> = {}): Service => ({ id, name: id, open: "http://x", group: "mine", text: "", checked: true, app: null, state: "up", at: null, since: null, why: null, ms: null, ...more });
+const service = (id: string, more: Partial<Service> = {}): Service => ({ id, name: id, open: "http://x", group: "mine", text: "", checked: true, app: null, state: "up", at: null, since: null, why: null, ms: null, icon: null, ...more });
 const on = (id: string) => DEVICES.find((d) => d.id === id)!;
 
 describe("finding apps", () => {
@@ -23,6 +23,10 @@ describe("finding apps", () => {
   it("looks in the description, by whole words", () => expect(names("emulators")).toEqual(["Scanline"]));
   it("finds nothing for an encyclopedia question", () => { expect(names("glacier")).toEqual([]); expect(names("  ")).toEqual([]); });
   it("only calls it exact when the name is really what was typed", () => { expect(findApps(apps, "line", {})[0]?.exact ?? false).toBe(false); expect(findApps(apps, "savef", {})[0]?.exact).toBe(true); });
+  it("finds a website by its address too", () => {
+    expect(findServices([service("RomM", { open: "https://retro.example.com/" })], "retro").map((m) => m.item.id)).toEqual(["RomM"]);
+    expect(address(service("x", { open: "http://server.example:8650/" }))).toBe("server.example:8650");
+  });
   it("finds services by name", () => expect(findServices([service("Plex"), service("Portainer")], "ple").map((m) => m.item.id)).toEqual(["Plex"]));
   it("knows a typo from another word", () => { expect(close("plex", "pelx")).toBe(true); expect(close("plex", "alex")).toBe(true); expect(close("plex", "alep")).toBe(false); });
 });

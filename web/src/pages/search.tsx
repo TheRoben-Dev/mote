@@ -2,13 +2,13 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { encodePath } from "../core/api";
 import { count } from "../core/format";
-import { findApps, findServices } from "../core/match";
+import { address, findApps, findServices } from "../core/match";
 import { Mote, setMote } from "../core/mote";
 import { useDocs, useLibrary, type Search } from "../core/results";
 import { A, navigate, useAddress } from "../core/router";
 import { useCatalogue, useDevice, useLoad, useOffline, useServices } from "../core/store";
 import type { App, DocHit, Hit, Preview, Service } from "../core/types";
-import { Excerpt, Icon, MainButton, OpenLink, Status, explain, lastCheck, meta, useTitle } from "../core/ui";
+import { Excerpt, Icon, MainButton, OpenLink, SiteIcon, Status, explain, meta, useTitle } from "../core/ui";
 
 type Picked = { kind: "article"; library: string; path: string; title: string } | { kind: "doc"; hit: DocHit } | { kind: "app"; app: App } | null;
 const read = (library: string, path: string): string => `/read/${library}/${encodePath(path)}`;
@@ -53,12 +53,12 @@ export function SearchPage(): JSX.Element | null {
     navigate(`/search?${q}`, true);
   };
   const groups: [string, string, number | null][] = [
-    ["all", "All", pending ? null : total], ["apps", "Apps", apps.length], ["services", "Services", found.length], ["docs", "My docs", docs.value?.total ?? null],
+    ["all", "All", pending ? null : total], ["apps", "Apps", apps.length], ["websites", "Websites", found.length], ["docs", "My docs", docs.value?.total ?? null],
     ...(lib ? [[lib.id, lib.name, library.value?.total ?? null] as [string, string, number | null]] : []),
   ];
   const show = (g: string): boolean => filter === "all" || filter === g;
   const appHits = filter === "apps" ? apps : apps.filter((a) => a.item !== best?.app).slice(0, 3);
-  const serviceHits = filter === "services" ? found : extra.filter((s) => s.item !== best?.service).slice(0, 2);
+  const serviceHits = filter === "websites" ? found : extra.filter((s) => s.item !== best?.service).slice(0, 2);
   const docHits = filter === "docs" ? docs.value?.results ?? [] : (docs.value?.results ?? []).slice(0, 3);
   const articles = (library.value?.results ?? []).filter((r) => !(filter === "all" && bestTitle && r.path === bestTitle.path));
   const nothing = query !== "" && !pending && total === 0 && !library.error;
@@ -66,7 +66,7 @@ export function SearchPage(): JSX.Element | null {
   const first: Picked = bestTitle ? { kind: "article", ...bestTitle } : best && "app" in best && best.app ? { kind: "app", app: best.app }
     : articles[0] && docHits.length === 0 ? { kind: "article", ...articles[0] } : docHits[0] ? { kind: "doc", hit: docHits[0] } : null;
 
-  if (!query) return <section class="alone"><h1 class="h1">Search everything</h1><p class="sub">Apps, services, my docs{lib ? ` and ${lib.name}` : ""}. Press / from any page.</p></section>;
+  if (!query) return <section class="alone"><h1 class="h1">Search everything</h1><p class="sub">Apps, websites, my docs{lib ? ` and ${lib.name}` : ""}. Press / from any page.</p></section>;
   if (nothing) return <Nothing query={query} close={library.value?.close ?? []} />;
   return (
     <>
@@ -89,8 +89,8 @@ export function SearchPage(): JSX.Element | null {
           {show("apps") && appHits.map(({ item: a }) => (
             <Result key={a.id} to={`/app/${a.id}`} title={a.name} from={meta(a, on, services ?? [])} pick={() => pick({ kind: "app", app: a })} icon={<Icon app={a} size={40} />}><p>{a.tagline}</p></Result>
           ))}
-          {show("services") && serviceHits.map(({ item: s }) => (
-            <div class="res service" key={s.id}><div><h3 class="h3">{s.name}</h3><p class="mono">{lastCheck(s)}</p></div><Status service={s} /><a class="btn" href={s.open} target="_blank" rel="noopener" data-result aria-label={`Open ${s.name}, in a new tab`}>Open</a></div>
+          {show("websites") && serviceHits.map(({ item: s }) => (
+            <div class="res service" key={s.id}><SiteIcon service={s} size={40} /><div><h3 class="h3">{s.name}</h3><p class="mono">{address(s)}</p></div><Status service={s} /><a class="btn" href={s.open} target="_blank" rel="noopener" data-result aria-label={`Open ${s.name}, in a new tab`}>Open</a></div>
           ))}
           {show("docs") && !held && docHits.map((h) => (
             <Result key={`${h.app}/${h.path}`} to={docLink(h)} title={h.heading && !h.title.includes(h.heading) ? h.heading : h.title} from={`My docs, ${h.title}`} pick={() => pick({ kind: "doc", hit: h })}><Excerpt text={h.excerpt} /></Result>
@@ -143,7 +143,7 @@ function BestApp({ app }: { app: App }): JSX.Element {
 function BestService({ service }: { service: Service }): JSX.Element {
   return (
     <section class="frame best" aria-label="Best match">
-      <div class="what"><h2 class="h1">{service.name}</h2>{service.text && <p>{service.text}</p>}<p class="mono meta">{lastCheck(service)}</p></div><Status service={service} /><OpenLink service={service} primary />
+      <SiteIcon service={service} size={72} /><div class="what"><h2 class="h1">{service.name}</h2>{service.text && <p>{service.text}</p>}<p class="mono meta">{address(service)}</p></div><Status service={service} /><OpenLink service={service} primary />
     </section>
   );
 }

@@ -60,6 +60,12 @@ group = other
 text = Files
 """
 
+# Stand-ins for the icons motectl fetches: one that is light, one that is black, and the rest have none.
+ICONS = {
+    "plex": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#e5a00d" d="M2 0h2l3 4-3 4H2l3-4z"/></svg>',
+    "portainer": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M1 1h6v6H1z"/></svg>',
+}
+
 
 def stamp(**ago: float) -> str:
     return (datetime.now(UTC) - timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -103,6 +109,9 @@ def prepare(state: Path, mirror: bool = True) -> None:
     sync.publish()
     docs.build(config)
     write_bytes(config.etc / "services.ini", SERVICES.encode())
+    for i, icon in enumerate(ICONS.values()):
+        write_bytes(config.status / "icons" / f"{i:032x}.svg", icon.encode())
+    write_json(config.status / "icons.json", {name: {"file": f"{i:032x}.svg"} for i, name in enumerate(ICONS)})
     write_json(config.status / "folders.json", {"mirror": "/home/me/mote/mirror", "library": "/home/me/mote/library"})
     write_json(config.status / "docker.json", {"root": "/var/lib/docker", "used": 6_400_000_000, "free": 41_000_000_000})
 
