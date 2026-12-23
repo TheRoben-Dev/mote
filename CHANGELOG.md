@@ -3,6 +3,7 @@
 ## 0.1.1 (2026-12-23)
 
 - Filling the mirror for the first time no longer runs into GitHub's hourly limit. Checksum files now come from the same address as the downloads.
+- New app: Dynamic Isle.
 - The installer takes `y` as an answer for the library folder.
 
 ## 0.1.0 (2026-12-23)

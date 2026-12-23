@@ -40,7 +40,7 @@ def mirrored(b: Any, app: str, version: str, name: str, content: bytes) -> str:
 def test_catalogue_and_app_page(shop: Any) -> None:
     c = web(shop)
     apps = {a["id"]: a for a in c.get("/api/catalogue").json()["apps"]}
-    assert "lightcone" in apps and len(apps) == 34
+    assert "lightcone" in apps and len(apps) == 35
     assert c.get("/api/apps/lightcone").json()["id"] == "lightcone"
     assert c.get("/api/apps/nope").status_code == 404
     assert c.get("/api/apps/..%2f..%2fsync").status_code == 404

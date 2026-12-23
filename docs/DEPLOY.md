@@ -136,7 +136,7 @@ Edit `/etc/mote/mote.env`, then run `sudo motectl apply`.
 
 ### A GitHub token
 
-Without one, GitHub allows 60 questions an hour, which is enough. A token is only needed for private repos. Make a fine-grained one for just
+Without one, GitHub allows 60 questions an hour, which is enough for the default settings. A token is only needed for private repos. Make a fine-grained one for just
 those repos, with read-only access to Contents, and save it:
 
 ```sh

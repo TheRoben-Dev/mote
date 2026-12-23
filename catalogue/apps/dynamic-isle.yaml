@@ -1,0 +1,22 @@
+name: Dynamic Isle
+tagline: A Dynamic Island for the Mac notch.
+category: utilities
+repo: TheRoben-Dev/dynamic-isle
+aliases: [Dynamic Island, notch]
+updates: manual
+icon: Resources/AppIcon.icns
+about: >-
+  Hover over the notch for playback controls, a shelf for files, battery alerts, today's events and a timer. On a Mac without a notch
+  it's a pill at the top of the screen.
+docs: [README.md]
+lines:
+  - tag: v{version}
+    files:
+      - { name: "DynamicIsle-{version}.dmg", platform: macos, arch: arm64, label: "Mac, Apple silicon", needs: macOS 14 or later }
+notes:
+  macos:
+    title: First launch on a Mac
+    text: Dynamic Isle isn't notarized, so macOS blocks it once.
+    steps:
+      - Open the disk image and drag Dynamic Isle to Applications.
+      - Open it once, then choose Open Anyway in System Settings, Privacy & Security. On macOS 14 you can also right-click it and choose Open.

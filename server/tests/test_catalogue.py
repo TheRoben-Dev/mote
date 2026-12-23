@@ -33,6 +33,7 @@ EXPECTED: dict[str, tuple[str | None, bool, list[str]]] = {
     "screening": ("1.1.3", False, ["Screening-1.1.3.dmg"]),
     "filkollen": ("0.3.0", True, ["Filkollen-0.3.0.dmg"]),
     "shim": ("0.2.20", False, ["Shim_0.2.20_aarch64.dmg", "shim-0.2.20-linux-x86_64.tar.gz", "Shim_0.2.20_amd64.AppImage"]),
+    "dynamic-isle": ("0.1.0", False, ["DynamicIsle-0.1.0.dmg"]),
     "trailnet": ("0.9.0", False, []),
     "photon-orchestrator": (None, False, []),
     "library-hub": ("0.3.3", False, ["Library-Hub.zip"]),
