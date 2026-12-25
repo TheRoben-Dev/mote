@@ -33,7 +33,7 @@ It shows the folders, the port and the user it will use, and asks before it chan
 
 ## Publish it on your tailnet
 
-Mote has no passwords. **Your tailnet is the boundary**, so it only listens on `127.0.0.1` until you publish it. Never use `tailscale funnel`,
+Out of the box, Mote has no passwords, and an admin [sign-in](#sign-in-for-settings) is optional. **Your tailnet is the boundary** either way, so it only listens on `127.0.0.1` until you publish it. Never use `tailscale funnel`,
 a Cloudflare Tunnel or a router port. It needs its own name, because it doesn't work under a path, and HTTPS, because browsers only install
 an app and allow offline use with it.
 
@@ -81,6 +81,37 @@ sudo ss -Hltn 'sport = :8430'                                     # only 127.0.0
 curl -m 5 http://<LAN address>:8430/health                        # from another device: refused
 curl -m 5 -k --resolve mote.example.com:443:<LAN address> https://mote.example.com/health      # refused, with Caddy
 ```
+
+## Sign-in for Settings
+
+By default, everyone who can open Mote can also use Settings. With a login server, Settings and everything that changes something on the
+server asks for an admin. Everyone else is a guest: search, websites, downloads, install commands and the library never ask.
+
+Mote doesn't keep passwords. It uses [Authelia](https://www.authelia.com), which runs next to it as a separate Docker project, so your other
+websites can use the same login later. Both names have to be under the same domain, and both need HTTPS.
+
+```sh
+sudo motectl login setup login.example.com mote.example.com --user you     # asks for a password, and prints lines for Caddy
+sudo motectl login on                                                      # after Caddy is reloaded
+```
+
+`setup` starts the login server on `127.0.0.1:9091`, or on the port you give with `--port`. Mote doesn't use it yet. The lines it prints are
+for a Caddy that uses the host's network. They also let Mote's own containers in, because Mote asks the login server who signed in.
+
+`on` first checks that Mote's container reaches the login server by its name with a valid certificate. If not, it changes nothing.
+
+| Command | What it does |
+|---|---|
+| `sudo motectl login off` | Mote without a login again. Use it if the login server is broken and you need Settings |
+| `sudo motectl login password you` | Sets a new password |
+| `sudo motectl login code` | Shows the code that Authelia asks for when you add a passkey at `https://login.example.com` |
+| `sudo motectl login up` | Starts it again, with changed settings, or with the version that came with a new release of Mote |
+
+A sign-in lasts a week in Mote. Signing out ends it in Mote only, so signing in again may not ask for the password.
+Taking someone out of the `admins` group works from their next sign-in.
+
+Its settings are in `/etc/mote-login` and its database in `/var/lib/mote-login`. They hold secrets and aren't in Mote's backups. Without them,
+run `setup` again. If the login server is down, only Settings is closed.
 
 ## Websites
 
@@ -132,6 +163,7 @@ Edit `/etc/mote/mote.env`, then run `sudo motectl apply`.
 | `MOTE_MIRROR` | `~/mote/mirror` | Folder for app files. Move them yourself first, or they are downloaded again |
 | `MOTE_LIBRARY`, `MOTE_LIBRARY_ON` | | Set by `motectl library`. Don't edit these two |
 | `MOTE_PROXY_NETWORK` | none | See above |
+| `MOTE_LOGIN`, `MOTE_ADDRESS` | none | Set by `motectl login`. Don't edit these two |
 | `MOTE_MIRROR_VERSIONS` | 3 | Versions kept of each app: the newest and two older ones |
 | `MOTE_MIRROR_LIMIT_GB` | 30 | Older versions go first when it's full. The only copy of an app is never deleted |
 | `MOTE_LIBRARY_LIMIT_GB` | 120 | Limit for the library, with both editions in it |
@@ -196,6 +228,13 @@ removed after an update.
 sudo systemctl disable --now mote.timer mote.path mote-probe.timer
 sudo docker compose -p mote down
 sudo rm -r /opt/mote /etc/mote /var/lib/mote /usr/local/bin/motectl /etc/systemd/system/mote.* /etc/systemd/system/mote-probe.*
+```
+
+With a login server, also:
+
+```sh
+sudo docker rm -f mote-login-login-1
+sudo rm -r /etc/mote-login /var/lib/mote-login
 ```
 
 The large files stay in `~/mote`. Delete that folder yourself if you don't want them.

@@ -14,6 +14,7 @@ from pathlib import Path
 from shlex import quote
 from typing import Any
 
+import httpx
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
@@ -29,10 +30,12 @@ from .files import read_json, write_bytes, write_json
 from .install import NotInstallable, script, store_address
 from .library import Libraries, LibraryError
 from .manifest import load_apps, load_libraries
+from .signin import SignIn, SignInError
 
 log = logging.getLogger("mote.app")
 MAX_BODY = 20_000
 IMMUTABLE = "public, max-age=31536000, immutable"
+Handler = Callable[[Request], Awaitable[Response]]
 TYPES = {
     ".dmg": "application/x-apple-diskimage", ".zip": "application/zip", ".exe": "application/vnd.microsoft.portable-executable",
     ".deb": "application/vnd.debian.binary-package", ".rpm": "application/x-rpm", ".appimage": "application/vnd.appimage",
@@ -121,10 +124,11 @@ def disk(path: Path) -> dict[str, int] | None:
     return {"free": found.free, "total": found.total}
 
 
-def create_app(config: Config | None = None) -> Starlette:
+def create_app(config: Config | None = None, client: httpx.AsyncClient | None = None) -> Starlette:
     config = config or Config.load()
     store = Store(config.db)
     libraries = Libraries(config)
+    signin = SignIn(config, store, client)
     data = config.data
 
     def published(name: str) -> Any:
@@ -289,7 +293,9 @@ def create_app(config: Config | None = None) -> Starlette:
             "limit": config.mirror_limit, "versions": config.mirror_versions, "keepFree": config.keep_free, "disk": disk(config.mirror),
         }
 
-    async def settings(_: Request) -> Response:
+    async def settings(request: Request) -> Response:
+        user = await asyncio.to_thread(signin.user, request)
+
         def read() -> dict[str, Any]:
             auto = read_text(config.control / "auto-update") != "off"
             pending = [n for n in ("check", "update") if (config.control / f"request-{n}").exists()]
@@ -303,7 +309,7 @@ def create_app(config: Config | None = None) -> Starlette:
                 "token": bool((published("sync.json") or {}).get("token")),
             }
         value = await asyncio.to_thread(read)
-        return fresh({**value, "libraries": await libraries.status(), "library": libraries.folder()})
+        return fresh({**value, "libraries": await libraries.status(), "library": libraries.folder(), "user": user.name if user else None})
 
     async def sync_now(_: Request) -> Response:
         await asyncio.to_thread(write_bytes, config.control / "sync", b"")
@@ -344,6 +350,43 @@ def create_app(config: Config | None = None) -> Starlette:
             return problem("invalid_request", 400)
         await asyncio.to_thread(write_bytes, config.control / "auto-update", b"on" if enabled else b"off")
         return fresh({"auto": enabled})
+
+    # Signing in
+
+    async def sign_in(request: Request) -> Response:
+        if not signin.on:
+            return RedirectResponse("/settings", 303)
+        try:
+            return await signin.begin(request.query_params.get("next", "/"))
+        except SignInError as error:
+            log.warning("sign-in: %s", error)
+            return RedirectResponse("/settings?signin=unreachable", 303, {"Cache-Control": "no-store"})
+
+    async def signed_in(request: Request) -> Response:
+        if not signin.on:
+            return problem("not_found", 404)
+        try:
+            return await signin.finish(request)
+        except SignInError as error:
+            log.warning("sign-in: %s", error)
+            return RedirectResponse("/settings?signin=failed", 303, {"Cache-Control": "no-store"})
+
+    async def sign_out(request: Request) -> Response:
+        response = fresh({})
+        await asyncio.to_thread(signin.end, request, response)
+        return response
+
+    def admin(handler: Handler) -> Handler:
+        """Only for the person who runs Mote. Without a login server there are no accounts, and the tailnet alone decides."""
+        async def checked(request: Request) -> Response:
+            if signin.on:
+                user = await asyncio.to_thread(signin.user, request)
+                if user is None:
+                    return problem("sign_in", 401)
+                if not user.admin:
+                    return problem("admins_only", 403, user=user.name)
+            return await handler(request)
+        return checked
 
     # Health, for Nightgrid and the updater
 
@@ -411,8 +454,9 @@ def create_app(config: Config | None = None) -> Starlette:
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
         yield
         await libraries.close()
+        await signin.close()
 
-    Handler = Callable[[Request], Awaitable[Response]]
+    # What isn't marked as the admin's is open to guests.
     routes: list[tuple[str, Handler, str]] = [
         ("/health", health, "GET"),
         ("/api/catalogue", catalogue, "GET"),
@@ -423,13 +467,16 @@ def create_app(config: Config | None = None) -> Starlette:
         ("/api/search/{group}", search, "GET"),
         ("/api/docs/{app}/{path:path}", document, "GET"),
         ("/api/library/{library}/article/{path:path}", article, "GET"),
-        ("/api/library/{library}/download", get_library, "POST"),
+        ("/api/library/{library}/download", admin(get_library), "POST"),
         ("/api/library/{library}/file/{path:path}", library_file, "GET"),
-        ("/api/settings", settings, "GET"),
-        ("/api/sync", sync_now, "POST"),
-        ("/api/suggestions/dismiss", dismiss, "POST"),
-        ("/api/store/auto", set_auto, "POST"),
-        ("/api/store/{action}", request_update, "POST"),
+        ("/api/settings", admin(settings), "GET"),
+        ("/api/sync", admin(sync_now), "POST"),
+        ("/api/suggestions/dismiss", admin(dismiss), "POST"),
+        ("/api/store/auto", admin(set_auto), "POST"),
+        ("/api/store/{action}", admin(request_update), "POST"),
+        ("/login", sign_in, "GET"),
+        ("/login/callback", signed_in, "GET"),
+        ("/api/logout", sign_out, "POST"),
         ("/files/{app}/{version}/{name}", download, "GET"),
         ("/install/{app}", install, "GET"),
         ("/d/{app}", short, "GET"),

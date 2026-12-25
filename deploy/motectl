@@ -13,15 +13,18 @@ finishes the update or restores the previous version and its database. Nothing h
 from __future__ import annotations
 
 import argparse
+import base64
 import configparser
 import contextlib
 import fcntl
+import getpass
 import hashlib
 import http.client
 import io
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -45,6 +48,7 @@ RELEASES, CURRENT = OPT / "releases", OPT / "current"
 DB = VAR / "db/mote.sqlite3"
 CONTROL, STATUS, BACKUPS, PRIVATE = VAR / "control", VAR / "status", VAR / "backups", VAR / "updater"
 JOURNAL, STATE, MOVE = PRIVATE / "journal.json", PRIVATE / "state.json", PRIVATE / "move.json"
+LOGIN_ETC, LOGIN_VAR = Path("/etc/mote-login"), Path("/var/lib/mote-login")
 MARKER, PARTIAL, MOVING = ".mote-library", ".partial", ".mote-moving"
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 IMAGE = re.compile(r"^[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$")
@@ -57,6 +61,8 @@ DEFAULTS = {
     "MOTE_LIBRARY": "",
     "MOTE_LIBRARY_ON": "off",
     "MOTE_PROXY_NETWORK": "",
+    "MOTE_LOGIN": "",
+    "MOTE_ADDRESS": "",
     "MOTE_REPO": "TheRoben-Dev/mote",
     "MOTE_API": "https://api.github.com",
     "MOTE_CHECK_HOURS": "6",
@@ -68,7 +74,8 @@ DEFAULTS = {
 }
 # What a container may be told. The rest is for this tool only.
 PASSED = (
-    "MOTE_PORT", "MOTE_UID", "MOTE_GID", "MOTE_MIRROR", "MOTE_LIBRARY", "MOTE_PROXY_NETWORK", "MOTE_KIWIX_IMAGE", "MOTE_SYNC_MINUTES",
+    "MOTE_PORT", "MOTE_UID", "MOTE_GID", "MOTE_MIRROR", "MOTE_LIBRARY", "MOTE_PROXY_NETWORK", "MOTE_LOGIN", "MOTE_ADDRESS", "MOTE_KIWIX_IMAGE",
+    "MOTE_SYNC_MINUTES",
     "MOTE_MIRROR_VERSIONS", "MOTE_MIRROR_LIMIT_GB", "MOTE_LIBRARY_LIMIT_GB", "MOTE_KEEP_FREE_GB", "MOTE_GITHUB_API", "MOTE_GITHUB_RAW",
 )
 MAX_INTERRUPTIONS = 2
@@ -1097,6 +1104,215 @@ def tick() -> None:
                 update(release)
 
 
+# --- the login server ---------------------------------------------------------
+
+HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]")
+LOGIN_CONFIG = """\
+# Made by `motectl login setup`, and never changed by Mote after that. It holds secrets, so don't share it.
+# Every setting: https://www.authelia.com/configuration/prologue/introduction/
+# After a change, run: sudo motectl login up
+theme: auto
+server: {{ address: "tcp://:9091", disable_healthcheck: true }}  # Compose asks for its health instead.
+log: {{ level: info }}
+telemetry: {{ metrics: {{ enabled: false }} }}
+authentication_backend:
+  # Passwords are changed on the server, with `sudo motectl login password`.
+  password_reset: {{ disable: true }}
+  password_change: {{ disable: true }}
+  file: {{ path: /config/users.yml }}
+webauthn: {{ enable_passkey_login: true }}
+# For websites that can't sign people in by themselves, once Caddy asks this server about them.
+access_control:
+  default_policy: deny
+  rules:
+    - {{ domain: "*.{domain}", subject: "group:admins", policy: one_factor }}
+session:
+  secret: {session}
+  cookies:
+    - {{ domain: {domain}, authelia_url: "https://{login}", default_redirection_url: "https://{mote}", inactivity: 1d, expiration: 1d, remember_me: 1M }}
+storage:
+  encryption_key: {storage}
+  local: {{ path: /data/login.sqlite3 }}
+# Codes for adding a passkey land in a file, because there is no mail server. Read it with `sudo motectl login code`.
+notifier: {{ filesystem: {{ filename: /data/code.txt }} }}
+identity_providers:
+  oidc:
+    hmac_secret: {hmac}
+    jwks:
+      - key: |
+{key}
+    clients:
+      - client_id: mote
+        client_name: Mote
+        public: true  # It has no secret. PKCE protects the sign-in instead.
+        require_pkce: true
+        pkce_challenge_method: S256
+        authorization_policy: one_factor
+        consent_mode: implicit
+        redirect_uris: ["https://{mote}/login/callback"]
+        scopes: [openid, profile, groups]
+        response_types: [code]
+        grant_types: [authorization_code]
+        token_endpoint_auth_method: none
+"""
+
+
+def hashed(password: str) -> str:
+    """scrypt, in the form that Authelia reads."""
+    salt = secrets.token_bytes(16)
+    key = hashlib.scrypt(password.encode(), salt=salt, n=2**16, r=8, p=1, maxmem=2**27, dklen=32)
+    return "$scrypt$ln=16,r=8,p=1$" + "$".join(base64.b64encode(part).rstrip(b"=").decode() for part in (salt, key))
+
+
+def new_password() -> str:
+    if sys.stdin.isatty():
+        first = getpass.getpass("New password, at least 12 characters: ")
+        if first != getpass.getpass("Once more: "):
+            raise Failure("the two passwords are different")
+    else:
+        first = sys.stdin.readline().rstrip("\n")
+    if len(first) < 12:
+        raise Failure("the password needs at least 12 characters")
+    return first
+
+
+def login_places() -> dict:
+    places = read_json(LOGIN_ETC / "setup.json")
+    if not places:
+        raise Failure("there is no login server yet. Start with: sudo motectl login setup")
+    return places
+
+
+def login_compose(*args: str) -> str:
+    uid, gid = owner()
+    env = {"MOTE_UID": str(uid), "MOTE_GID": str(gid), "MOTE_LOGIN_PORT": str(login_places()["port"]), "MOTE_LOGIN_ETC": str(LOGIN_ETC),
+           "MOTE_LOGIN_VAR": str(LOGIN_VAR)}
+    if image := config().get("MOTE_LOGIN_IMAGE"):
+        env["MOTE_LOGIN_IMAGE"] = image
+    return run("docker", "compose", "-p", "mote-login", "-f", str(CURRENT.resolve() / "login.yaml"), *args, env=env)
+
+
+def login_file(name: str, content: str) -> None:
+    """Root writes these, and only the login server's own group reads them."""
+    write(LOGIN_ETC / name, content, 0o600)
+    os.chown(LOGIN_ETC / name, 0, owner()[1])
+    os.chmod(LOGIN_ETC / name, 0o640)
+
+
+def login_up() -> None:
+    """Starts it, or starts it again with changed files or the version that came with this release of Mote."""
+    login_compose("pull", "--quiet")
+    login_compose("up", "-d", "--force-recreate")
+    address = f"http://127.0.0.1:{login_places()['port']}/api/health"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        with contextlib.suppress(OSError, ValueError), opener.open(address, timeout=5) as answer:
+            if json.load(answer).get("status") == "OK":
+                return
+        time.sleep(1)
+    lines = login_compose("logs", "--no-log-prefix", "--tail", "15").strip()
+    raise Failure(f"the login server doesn't start:\n{lines}")
+
+
+def login_setup(login: str, mote: str, user: str, name: str | None, port: int) -> None:
+    domain = login.partition(".")[2]
+    if not HOST.fullmatch(login) or not HOST.fullmatch(mote) or "." not in domain or login == mote or not mote.endswith(f".{domain}"):
+        raise Failure("give two names under the same domain, such as login.example.com and mote.example.com")
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", user):
+        raise Failure("the user name needs small letters, digits, - or _")
+    if installed() is None:
+        raise Failure("install Mote first")
+    if LOGIN_ETC.exists() or LOGIN_VAR.exists():
+        raise Failure(f"there is a login server already, in {LOGIN_ETC} and {LOGIN_VAR}")
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            raise Failure(f"port {port} is in use. Pick another with --port") from None
+    password = new_password()
+    uid, gid = owner()
+    try:
+        for path, who, mode in ((LOGIN_ETC, 0, 0o750), (LOGIN_VAR, uid, 0o700)):
+            path.mkdir()
+            os.chown(path, who, gid)
+            os.chmod(path, mode)
+        key = run("openssl", "genpkey", "-quiet", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048")
+        login_file("configuration.yml", LOGIN_CONFIG.format(
+            login=login, mote=mote, domain=domain, key="\n".join(" " * 10 + line for line in key.strip().splitlines()),
+            **{k: secrets.token_hex(32) for k in ("session", "storage", "hmac")},
+        ))
+        person = {"displayname": name or user.capitalize(), "password": hashed(password), "email": f"{user}@{domain}", "groups": ["admins"]}
+        login_file("users.yml", json.dumps({"users": {user: person}}, indent=2, ensure_ascii=False) + "\n")  # JSON is YAML too.
+        login_file("setup.json", json.dumps({"login": login, "mote": mote, "port": port}))
+        login_up()
+    except BaseException:
+        if (LOGIN_ETC / "setup.json").exists():
+            with contextlib.suppress(Failure):
+                login_compose("down")
+        for path in (LOGIN_ETC, LOGIN_VAR):  # Both were made a moment ago, by this same command.
+            shutil.rmtree(path, ignore_errors=True)
+        raise
+    log(f"the login server is running on 127.0.0.1:{port}. Mote doesn't use it yet, and nothing else has changed")
+    log(f"""
+Next, add this to your Caddyfile and reload Caddy. The last addresses are Mote's own containers, which ask the login server too.
+
+{login} {{
+    @outside not remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48 {" ".join(container_networks())}
+    abort @outside
+    reverse_proxy 127.0.0.1:{port}
+}}
+
+Then run: sudo motectl login on""")
+
+
+def container_networks() -> list[str]:
+    found = json.loads(run("docker", "network", "inspect", "mote_default"))[0]["IPAM"]["Config"]
+    return [str(c["Subnet"]) for c in found if c.get("Subnet")]
+
+
+def login_on() -> None:
+    """Mote only starts to use the login server once its own container can reach it by name, with a valid certificate."""
+    places = login_places()
+    issuer = f"https://{places['login']}"
+    ask_it = ("import json,sys,urllib.request as u; "
+              "print('issuer', json.load(u.urlopen(sys.argv[1] + '/.well-known/openid-configuration', timeout=10))['issuer'])")
+    try:
+        found = compose(CURRENT.resolve(), "exec", "-T", "app", "python", "-c", ask_it, issuer)
+    except Failure as error:
+        raise Failure(f"Mote's container can't reach {issuer}, so nothing was changed. Check the lines in the Caddyfile. {error}") from None
+    if f"issuer {issuer}" not in found.splitlines():
+        raise Failure(f"{issuer} is not the login server, so nothing was changed: {found.strip()[-200:]}")
+    set_config(MOTE_LOGIN=issuer, MOTE_ADDRESS=f"https://{places['mote']}")
+    start(CURRENT.resolve(), installed() or "")
+    log(f"Settings now asks for a sign-in at {issuer}. Everything else in Mote is open to guests. To undo: sudo motectl login off")
+
+
+def login_off() -> None:
+    set_config(MOTE_LOGIN="")
+    start(CURRENT.resolve(), installed() or "")
+    log("Mote works without a login again. The login server keeps running")
+
+
+def login_password(user: str) -> None:
+    login_places()
+    users = json.loads((LOGIN_ETC / "users.yml").read_text())
+    if user not in users["users"]:
+        raise Failure(f"there is no user {user}")
+    users["users"][user]["password"] = hashed(new_password())
+    login_file("users.yml", json.dumps(users, indent=2, ensure_ascii=False) + "\n")
+    login_up()
+    log("the password is changed")
+
+
+def login_code() -> None:
+    login_places()
+    try:
+        log((LOGIN_VAR / "code.txt").read_text().strip())
+    except FileNotFoundError:
+        raise Failure("no code was asked for yet") from None
+
+
 @contextlib.contextmanager
 def lock():
     """One lock for updates, backups, restores and moves. The kernel drops it if the process dies."""
@@ -1173,6 +1389,20 @@ def main() -> int:
     q = actions.add_parser("move", help="move the files to another folder, check them, then remove the old ones")
     q.add_argument("path", type=Path)
     actions.add_parser("speed", help="measure how fast it answers")
+    p = commands.add_parser("login", help="the login server, which decides who may open Settings")
+    actions = p.add_subparsers(dest="action", required=True)
+    q = actions.add_parser("setup", help="make and start one. Mote doesn't use it until you turn it on")
+    q.add_argument("login", help="its name, such as login.example.com")
+    q.add_argument("mote", help="the name you open Mote at, such as mote.example.com")
+    q.add_argument("--user", required=True, help="the name you sign in with")
+    q.add_argument("--name", help="the name Mote shows")
+    q.add_argument("--port", type=int, default=9091)
+    actions.add_parser("on", help="ask for a sign-in before Settings opens")
+    actions.add_parser("off", help="go back to Mote without a login")
+    actions.add_parser("up", help="start it again, with changed settings or its newest version")
+    q = actions.add_parser("password", help="set a new password")
+    q.add_argument("user")
+    actions.add_parser("code", help="show the code it asks for when you add a passkey")
     p = commands.add_parser("install", help="first install (used by install.sh)")
     p.add_argument("--version", required=True)
     p.add_argument("--image", required=True)
@@ -1221,6 +1451,11 @@ def main() -> int:
                 log(str(backup(BACKUPS / f"manual-{datetime.now(UTC):%Y%m%dT%H%M%SZ}")))
             elif args.command == "restore":
                 restore(args.path)
+            elif args.command == "login":
+                {
+                    "setup": lambda: login_setup(args.login, args.mote, args.user, args.name, args.port), "on": login_on, "off": login_off,
+                    "up": login_up, "password": lambda: login_password(args.user), "code": login_code,
+                }[args.action]()
             elif args.command == "library":
                 if args.action == "on":
                     library_on(args.path)

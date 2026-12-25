@@ -2,6 +2,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useState } from "preact/hooks";
 import { post } from "../core/api";
 import { count, edition, size, time } from "../core/format";
+import { useAddress } from "../core/router";
 import { useLoad } from "../core/store";
 import type { LibraryState, Settings } from "../core/types";
 import { Bar, Copy, Fact, Head, explain, useTitle } from "../core/ui";
@@ -15,14 +16,37 @@ function Action({ path, body, children, busy = false, done }: { path: string; bo
   return <span class="action"><button class="btn" type="button" disabled={busy || state === "working"} onClick={() => void run()}>{children}</button>{state && state !== "working" && <span class="sub small" role="alert">{state}</span>}</span>;
 }
 
+/** Settings for someone who isn't signed in, or whose account doesn't run Mote. */
+function Guest({ admin, reload }: { admin: boolean; reload: () => void }): JSX.Element {
+  const result = useAddress().searchParams.get("signin");
+  return (
+    <>
+      <Head level="h1" title="Settings" />
+      <div class="guest">
+        {result === "failed" && <p class="warn" role="alert">Signing in didn't work. Try again. If it keeps failing, the reason is in Mote's log on the server.</p>}
+        {result === "unreachable" && <p class="warn" role="alert">Mote can't reach the login server right now. Everything except Settings still works.</p>}
+        {admin ? (
+          <><p>You're using Mote as a guest. Search, websites, downloads and the library all work without signing in. Only Settings needs an admin.</p>
+            <p><a class="btn" href="/login?next=/settings">Sign in</a></p></>
+        ) : (
+          <><p>Your account isn't an admin, so it can't open Settings. Everything else works.</p>
+            <p><Action path="/api/logout" done={reload}>Sign out</Action></p></>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function SettingsPage(): JSX.Element {
   useTitle("Settings");
   const { value: s, error, reload } = useLoad<Settings>("/api/settings", 5000);
+  if (error === "sign_in" || error === "admins_only") return <Guest admin={error === "sign_in"} reload={reload} />;
   if (!s) return <><Head level="h1" title="Settings" />{error && <p class="sub nothing">{explain(error)}</p>}</>;
   const problems = [...s.sync.problems ?? [], ...s.sync.mirrorProblems ?? [], ...s.manifestProblems];
   return (
     <>
       <Head level="h1" title="Settings" />
+      {s.user && <p class="who"><span>Signed in as {s.user}</span><Action path="/api/logout" done={reload}>Sign out</Action></p>}
       <div class="settings">
         <section><h2 class="h2">GitHub</h2>
           <dl>

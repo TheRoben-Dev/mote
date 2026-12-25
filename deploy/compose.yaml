@@ -39,7 +39,7 @@ services:
   app:
     <<: *mote
     command: [serve]
-    environment: { <<: *settings, MOTE_HOST: 0.0.0.0 }
+    environment: { <<: *settings, MOTE_HOST: 0.0.0.0, MOTE_LOGIN: "${MOTE_LOGIN-}", MOTE_ADDRESS: "${MOTE_ADDRESS-}" }
     # Only this server itself can reach it. Caddy or Tailscale Serve publishes it on the tailnet.
     ports: ["127.0.0.1:${MOTE_PORT:?}:8430"]
     networks: [default, library]

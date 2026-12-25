@@ -6,11 +6,12 @@ and a stand-in for GitHub.
 
     python testing/lumen/run.py [--keep]
 
-MOTE_KIWIX_IMAGE uses another kiwix-serve image than the one in compose.yaml.
+MOTE_KIWIX_IMAGE uses another kiwix-serve image than the one in compose.yaml. Every sign-in is at the real login server.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import http.server
 import json
@@ -200,8 +201,11 @@ def build_images() -> None:
     kiwix = os.environ.get("MOTE_KIWIX_IMAGE") or re.search(r"MOTE_KIWIX_IMAGE:-([^}]+)", (REPO / "deploy/compose.yaml").read_text())[1]  # type: ignore[index]
     if not os.environ.get("MOTE_KIWIX_IMAGE"):
         sh("docker", "pull", "-q", kiwix)
-    sh("docker", "tag", kiwix, "127.0.0.1:5000/kiwix:test")
-    sh("docker", "push", "-q", "127.0.0.1:5000/kiwix:test")
+    login = re.search(r"MOTE_LOGIN_IMAGE:-([^}]+)", (REPO / "deploy/login.yaml").read_text())[1]  # type: ignore[index]
+    sh("docker", "pull", "-q", login)
+    for image, name in ((kiwix, "kiwix"), (login, "login")):
+        sh("docker", "tag", image, f"127.0.0.1:5000/{name}:test")
+        sh("docker", "push", "-q", f"127.0.0.1:5000/{name}:test")
 
 
 def library_files() -> None:
@@ -289,7 +293,8 @@ def installing() -> None:
     sh("docker", "cp", str(work / "wikipedia-en.yaml"), f"{BOX}:/etc/mote/libraries/wikipedia-en.yaml")
     box(*install, "--yes")
     assert version() == "0.1.0"
-    bash(f"printf 'MOTE_GITHUB_API={API}\\nMOTE_GITHUB_RAW={API}\\nMOTE_KEEP_FREE_GB=1\\nMOTE_KIWIX_IMAGE={REGISTRY}/kiwix:test\\n' >> /etc/mote/mote.env")
+    extra = {"GITHUB_API": API, "GITHUB_RAW": API, "KEEP_FREE_GB": 1, "KIWIX_IMAGE": f"{REGISTRY}/kiwix:test", "LOGIN_IMAGE": f"{REGISTRY}/login:test"}
+    bash("cat >> /etc/mote/mote.env <<'E'\n" + "".join(f"MOTE_{k}={v}\n" for k, v in extra.items()) + "E")
     ctl("apply")
     listening = box("ss", "-Hltn")
     assert "127.0.0.1:8430" in listening and listening.count(":8430") == 1, listening
@@ -454,6 +459,50 @@ def power_cuts() -> None:
     ok("a reboot brings back Mote, its worker and the library by itself")
 
 
+def signing_in() -> None:
+    def setup(*names: str, password: str = "a long password") -> str:
+        return bash(f"echo '{password}' | motectl login setup {' '.join(names)} --user roben", False)
+
+    places = "ls -d /etc/mote-login /var/lib/mote-login 2>/dev/null"
+    assert "same domain" in setup("login.example.com", "mote.example.org")
+    assert "12 characters" in setup("login.example.com", "mote.example.com", password="short")
+    assert not bash(places, False).strip()
+    out = setup("login.example.com", "mote.example.com")
+    subnet = box("docker", "network", "inspect", "mote_default", "--format", "{{(index .IPAM.Config 0).Subnet}}").strip()
+    assert "sudo motectl login on" in out and subnet in out, out
+    assert "already" in setup("login.example.com", "mote.example.com") and len(bash(places).split()) == 2
+    listening = box("ss", "-Hltn")
+    assert "127.0.0.1:9091" in listening and listening.count(":9091") == 1, listening
+    modes = bash("stat -c '%U %G %a' /etc/mote-login /etc/mote-login/users.yml /etc/mote-login/configuration.yml /var/lib/mote-login")
+    assert modes.splitlines() == ["root roben 750", "root roben 640", "root roben 640", "roben roben 700"], modes
+    assert api("GET", "/api/settings")[0] == 200
+    out = ctl("login", "on", check=False)
+    assert "nothing was changed" in out and "MOTE_LOGIN=https" not in bash("cat /etc/mote/mote.env"), out
+    ok("a login server is set up next to Mote, which doesn't use it before it can reach it")
+
+    bash("mkdir -p /root/tls")
+    for name in ("cert.pem", "key.pem"):
+        sh("docker", "cp", str(work / name), f"{BOX}:/root/tls/{name}")
+    sh("docker", "cp", str(REPO / "testing/lumen/browser.py"), f"{BOX}:/root/tls/browser.py")
+    bash("chmod 644 /root/tls/*; . /opt/mote/current/image.env; docker create --name web --user 0 --network mote_default --network-alias login.example.com"
+         " --network-alias mote.example.com -v /root/tls:/tls --entrypoint python $MOTE_IMAGE /tls/browser.py serve;"
+         " docker network connect mote-login_default web; docker start web")
+    ctl("login", "on")
+    assert api("GET", "/api/settings") == (401, {"error": "sign_in"}) and api("POST", "/api/sync")[0] == 401
+    assert api("GET", "/api/catalogue")[0] == 200
+    out = box("docker", "exec", "web", "python", "/tls/browser.py", "sign-in", "a long password")
+    assert "signed in as Roben" in out and "signed out: 401" in out, out
+    bash("echo 'another password' | motectl login password roben")
+    assert "401" in box("docker", "exec", "web", "python", "/tls/browser.py", "sign-in", "a long password", check=False)
+    assert "signed in as Roben" in box("docker", "exec", "web", "python", "/tls/browser.py", "sign-in", "another password")
+    saved = ctl("backup").strip().splitlines()[-1]
+    assert not bash(f"grep -rl 'PRIVATE KEY' {saved}", False).strip()
+    ctl("login", "off")
+    assert api("GET", "/api/settings")[0] == 200
+    box("docker", "rm", "-f", "web")
+    ok("guests keep everything but Settings, the admin signs in and out at the real login server, and it can be turned off again")
+
+
 def the_rest() -> None:
     saved = ctl("backup").strip().splitlines()[-1]
     assert "github-token" not in bash(f"find {saved}")
@@ -493,9 +542,13 @@ def main() -> None:
         zim = pool.submit(library_files)
         build_images()
         zim.result()
+    sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=example.com", "-addext",
+       "subjectAltName=DNS:login.example.com,DNS:mote.example.com", "-keyout", str(work / "key.pem"), "-out", str(work / "cert.pem"))
+    cert = base64.b64encode((work / "cert.pem").read_bytes()).decode()
+    trusting = f"RUN echo {cert} | base64 -d > /etc/test-ca.pem\nENV SSL_CERT_FILE=/etc/test-ca.pem"
     plans: dict[str, tuple[str, Callable[[Path], None] | None]] = {
         "0.1.0": ("", None), "0.1.1": ("", new_host_files), "0.1.2": (bad_health, None), "0.1.3": (f"{migration}\n{bad_health}", None),
-        "0.1.4": ("", broken_tool), "0.1.5": (bad_worker, None), "0.2.0": ("", None),
+        "0.1.4": ("", broken_tool), "0.1.5": (bad_worker, None), "0.2.0": (trusting, None),
     }
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda item: make(item[0], *item[1]), plans.items()))
@@ -515,6 +568,7 @@ def main() -> None:
     library()
     updating()
     power_cuts()
+    signing_in()
     the_rest()
 
 

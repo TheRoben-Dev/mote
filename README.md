@@ -6,6 +6,7 @@ A self-hosted home for my apps, my websites and an offline Wikipedia. It runs on
   on GitHub show up by themselves. Their files are kept on the server, so downloads work when GitHub doesn't.
 - **Websites.** Shortcuts to everything that runs on the network, each with its own icon, and whether it's up.
 - **Search.** One box for apps, websites, my own documents and the full text of the English Wikipedia, with a reader made for it.
+- **Guests and an admin.** Everyday use never asks for a login. Settings can, with a login server of your own.
 - **No looking after.** It updates itself, and goes back to the old version when a new one doesn't work.
 
 Mote is also the small figure in the search box. It listens while you type, and closes up when it has found something.

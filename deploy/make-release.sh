@@ -6,7 +6,7 @@ version=${1:?} image=${2:?}
 mkdir -p "${3:?}"
 out=$(cd "$3" && pwd)
 cd "$(dirname "$0")"
-tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - motectl compose.yaml proxy.yaml services.example.ini systemd | gzip -n >"$out/mote-host.tar.gz"
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - motectl compose.yaml proxy.yaml login.yaml services.example.ini systemd | gzip -n >"$out/mote-host.tar.gz"
 python3 - "$version" "$image" "$out" <<'PY'
 import hashlib, json, pathlib, sys
 version, image, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
