@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 (2026-12-31)
+
+- Bump the web group across 1 directory with 2 updates (#13)
+
 ## 0.1.3 (2026-12-25)
 
 - Settings can ask for a sign-in. Everyone else is a guest, and search, websites, downloads and the library never ask.
