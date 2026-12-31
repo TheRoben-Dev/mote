@@ -232,8 +232,8 @@ def create_app(config: Config | None = None, client: httpx.AsyncClient | None = 
     # Services
 
     async def service_list(_: Request) -> Response:
-        found, problems = await asyncio.to_thread(services.status, config)
-        return fresh({"services": found, "problems": problems})
+        found, problems, gone = await asyncio.to_thread(services.status, config)
+        return fresh({"services": found, "problems": problems, "gone": gone})
 
     # Search
 

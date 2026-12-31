@@ -36,6 +36,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -49,6 +50,7 @@ DB = VAR / "db/mote.sqlite3"
 CONTROL, STATUS, BACKUPS, PRIVATE = VAR / "control", VAR / "status", VAR / "backups", VAR / "updater"
 JOURNAL, STATE, MOVE = PRIVATE / "journal.json", PRIVATE / "state.json", PRIVATE / "move.json"
 LOGIN_ETC, LOGIN_VAR = Path("/etc/mote-login"), Path("/var/lib/mote-login")
+DOCKER = Path("/run/docker.sock")
 MARKER, PARTIAL, MOVING = ".mote-library", ".partial", ".mote-moving"
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 IMAGE = re.compile(r"^[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$")
@@ -63,6 +65,7 @@ DEFAULTS = {
     "MOTE_PROXY_NETWORK": "",
     "MOTE_LOGIN": "",
     "MOTE_ADDRESS": "",
+    "MOTE_CADDY": "http://127.0.0.1:2019",
     "MOTE_REPO": "TheRoben-Dev/mote",
     "MOTE_API": "https://api.github.com",
     "MOTE_CHECK_HOURS": "6",
@@ -847,7 +850,7 @@ def look(address: str, insecure: bool) -> dict:
     return {"state": "up", "ms": round((time.monotonic() - began) * 1000)}
 
 
-def trusting(section: configparser.SectionProxy) -> bool:
+def trusting(section: Mapping[str, str]) -> bool:
     return section.get("insecure", "").lower() in {"yes", "true", "1"}
 
 
@@ -905,7 +908,7 @@ def picture_kind(content: bytes) -> str | None:
     return "svg" if re.match(rb"\s*<svg[\s>]", head) else None
 
 
-def find_icon(section: configparser.SectionProxy) -> tuple[str, bytes] | None:
+def find_icon(section: Mapping[str, str]) -> tuple[str, bytes] | None:
     """The icon set in services.ini, or else the one the website itself shows in a browser tab."""
     opener, until = visitor(trusting(section), SameSite()), time.monotonic() + 15
 
@@ -958,7 +961,7 @@ def find_icon(section: configparser.SectionProxy) -> tuple[str, bytes] | None:
     return None
 
 
-def collect_icons(sections: dict[str, configparser.SectionProxy]) -> None:
+def collect_icons(sections: Mapping[str, Mapping[str, str]]) -> None:
     """Keeps a copy of each website's icon, so the page never has to ask the website itself. Looks again once a week."""
     index, now = STATUS / "icons.json", time.time()
     before = read_json(index)
@@ -990,25 +993,222 @@ def collect_icons(sections: dict[str, configparser.SectionProxy]) -> None:
             file.unlink()
 
 
+# --- what runs on this server ---
+
+GONE_AFTER = 600  # Longer than it takes to replace a container with a newer one.
+PLAIN = {"host", "remote_ip", "client_ip", "protocol"}
+
+
+class DockerConnection(http.client.HTTPConnection):
+    def __init__(self) -> None:
+        super().__init__("docker", timeout=5)
+
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(DOCKER))
+
+
+def ask_docker(path: str) -> object:
+    connection = DockerConnection()
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        content = response.read()
+        if response.status == 404:
+            return None
+        if response.status != 200:
+            raise OSError(f"Docker answered {response.status}")
+        return json.loads(content)
+    finally:
+        connection.close()
+
+
+def simple(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def containers() -> list[dict] | None:
+    """Every container, also a stopped one, with the ports it takes on this server. None when Docker can't say."""
+    try:
+        found = []
+        for c in ask_docker("/containers/json?all=1"):  # type: ignore[attr-defined]
+            name, labels = c["Names"][0].lstrip("/"), c.get("Labels") or {}
+            ports = {p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort")}
+            if c["State"] != "running" or (c.get("HostConfig") or {}).get("NetworkMode") == "host":
+                # The list leaves out the ports of these.
+                full = ask_docker(f"/containers/{c['Id']}/json")
+                if not isinstance(full, dict):
+                    continue
+                host = full["HostConfig"]
+                ports |= {int(b["HostPort"]) for bound in (host.get("PortBindings") or {}).values() for b in bound or [] if b.get("HostPort")}
+                if host.get("NetworkMode") == "host":
+                    ports |= {int(p.split("/")[0]) for p in full["Config"].get("ExposedPorts") or {}}
+            project = labels.get("com.docker.compose.project", "")
+            made_up = project and re.fullmatch(rf"{re.escape(project)}[-_].+[-_]\d+", name)
+            found.append({"name": project if made_up else name, "names": {simple(name), simple(project)} - {""}, "ports": ports})
+        return found
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, http.client.HTTPException):
+        return None
+
+
+def local_port(address: str) -> int | None:
+    """The port of an address on this server itself, or None if it's on another one."""
+    try:
+        parts = urllib.parse.urlsplit(address)
+        port, host = parts.port or (443 if parts.scheme == "https" else 80), parts.hostname or ""
+    except ValueError:
+        return None
+    if host == "localhost":
+        return port
+    try:
+        # Only an address of this server can be bound to.
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_DGRAM) as trial:
+            if not re.fullmatch(r"[\d.]+|[\da-f:]+", host):
+                return None
+            trial.bind((host, 0))
+            return port
+    except OSError:
+        return None
+
+
+def owner_of(port: int, names: set[str], running: list[dict]) -> str | None:
+    match = next((c for c in running if port in c["ports"]), None) or next((c for c in running if names & c["names"]), None)
+    return match["name"] if match else None
+
+
+def routes(servers: object) -> list[dict]:
+    """The websites in Caddy's configuration: the names of each one, and what is behind it."""
+    found: list[dict] = []
+
+    def walk(items: list, server: dict, hosts: list[str]) -> None:
+        for route in items:
+            matchers = route.get("match") or []
+            if any(set(m) - PLAIN for m in matchers):
+                continue  # Only for some paths or requests, so not the website itself.
+            named = [h for m in matchers for h in m.get("host") or []]
+            inside = named or hosts
+            for handler in route.get("handle") or []:
+                if handler.get("handler") == "subroute":
+                    walk(handler.get("routes") or [], server, inside)
+                elif handler.get("handler") == "reverse_proxy":
+                    dial = next((u.get("dial", "") for u in handler.get("upstreams") or []), "")
+                    names = [h for h in inside if not set(h) & set("*{")]
+                    if not names or not re.fullmatch(r"[^/{}\s]+:\d+", dial):
+                        continue
+                    tls = (handler.get("transport") or {}).get("tls")
+                    check = f"{'http' if tls is None else 'https'}://{dial}/"
+                    if earlier := next((f for f in found if set(f["hosts"]) & set(names)), None):
+                        earlier["hosts"] += [n for n in names if n not in earlier["hosts"]]
+                        continue
+                    port = next((p for p in (a.rpartition(":")[2] for a in server.get("listen") or []) if p.isdigit()), "443")
+                    auto = server.get("automatic_https") or {}
+                    plain = port == "80" or auto.get("disable") or names[0] in (auto.get("skip") or [])
+                    usual = port == ("80" if plain else "443")
+                    found.append({
+                        "hosts": names, "check": check, "insecure": "yes" if (tls or {}).get("insecure_skip_verify") else "",
+                        "open": f"{'http' if plain else 'https'}://{names[0]}{'' if usual else ':' + port}",
+                    })
+
+    for server in (servers if isinstance(servers, dict) else {}).values():
+        walk(server.get("routes") or [], server, [])
+    return found
+
+
+def place(address: str) -> tuple[str, int | None]:
+    """Where a check goes, the same for every way to write this server itself."""
+    try:
+        port = local_port(address)
+        return ("", port) if port else (urllib.parse.urlsplit(address).hostname or "", urllib.parse.urlsplit(address).port)
+    except ValueError:
+        return address, None
+
+
+def is_website(site: Mapping[str, str]) -> bool:
+    """Whether something answers that a person could open."""
+    try:
+        with visitor(trusting(site), NoRedirect()).open(urllib.request.Request(site["check"], headers={"User-Agent": "motectl"}), timeout=8):
+            return True
+    except urllib.error.HTTPError as error:
+        return error.code < 400 or error.code in {401, 403}
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+def discover(listed: Mapping[str, Mapping[str, str]], running: list[dict]) -> dict[str, dict]:
+    """The websites that Caddy serves and services.ini doesn't mention. One is added once it answers, and stays until its route goes."""
+    c, before = config(), read_json(STATUS / "detected.json")
+    if c["MOTE_CADDY"] == "off":
+        return {}
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"{c['MOTE_CADDY'].rstrip('/')}/config/apps/http/servers", timeout=5) as response:
+            sites = routes(json.load(response))
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, http.client.HTTPException):
+        return before  # Caddy restarts too, and that removes nothing.
+    hosts = {urllib.parse.urlsplit(a).hostname for a in [*(s.get("open", "") for s in listed.values()), c["MOTE_LOGIN"], c["MOTE_ADDRESS"]] if a}
+    places = {place(s["check"]) for s in listed.values() if s.get("check")} | {("", int(c["MOTE_PORT"]))}
+    fresh = {s["hosts"][0]: s for s in sites if not hosts & set(s["hosts"]) and place(s["check"]) not in places}
+    with ThreadPoolExecutor(16) as pool:
+        answers = dict(zip(fresh, pool.map(lambda item: item[0] in before or is_website(item[1]), fresh.items()), strict=True))
+    found = {}
+    for host, site in sorted(fresh.items()):
+        if answers[host]:
+            port = local_port(site["check"])
+            named = next((r["name"] for r in running if port in r["ports"]), None) if port else None
+            words = re.split(r"[-_ ]+", named or (before.get(host) or {}).get("container") or host.split(".")[0])
+            found[host] = {
+                "name": " ".join(w[:1].upper() + w[1:] for w in words if w), "open": site["open"], "check": site["check"],
+                "insecure": site["insecure"], "container": named or (before.get(host) or {}).get("container") or "",
+            }
+    return found
+
+
 def probe() -> None:
     """Runs on the host, because a container can't reach what listens on the host's 127.0.0.1."""
     parser = configparser.ConfigParser(interpolation=None)
     try:
         parser.read_string((ETC / "services.ini").read_text())
     except FileNotFoundError:
-        return
+        pass
     except configparser.Error as error:
         raise Failure(f"services.ini: {str(error).splitlines()[0]}") from None
-    asked = {name: parser[name] for name in parser.sections() if parser[name].get("check")}
+    listed: dict[str, Mapping[str, str]] = {name: parser[name] for name in parser.sections()}
+    running = containers()
+    detected = discover(listed, running or [])
+    write(STATUS / "detected.json", json.dumps(detected))
+    sites = {**detected, **{name: s for name, s in listed.items() if s.get("hide", "").lower() not in {"yes", "true", "1"}}}
+    asked = {name: s for name, s in sites.items() if s.get("check")}
     before, results = read_json(STATUS / "services.json"), {}
     with ThreadPoolExecutor(16) as pool:
         found = pool.map(lambda s: look(s["check"], trusting(s)), asked.values())
         for name, result in zip(asked, found, strict=True):
-            earlier = before.get(name, {})
+            earlier, site = before.get(name, {}), asked[name]
             since = earlier.get("since") if earlier.get("state") == result["state"] else None
-            results[name] = {**result, "at": stamp(), "since": since or stamp()}
+            results[name] = {**result, "at": stamp(), "since": since or stamp(), **presence(name, site, result, earlier, running)}
     write(STATUS / "services.json", json.dumps(results))
-    collect_icons({name: parser[name] for name in parser.sections()})
+    collect_icons({name: s for name, s in sites.items() if not results.get(name, {}).get("gone")})
+
+
+def presence(name: str, site: Mapping[str, str], result: dict, earlier: dict, running: list[dict] | None) -> dict:
+    """Tells a website that was removed from one that is down.
+
+    Removed means that nothing listens on its port, and that no container, running or stopped, belongs to it. `container` is what
+    answered last: empty for a program outside Docker, which can't be told from a removed one when it stops, so it stays down.
+    """
+    kept = {k: earlier[k] for k in ("container", "missing", "gone") if k in earlier}
+    port = local_port(site["check"])
+    if result["state"] == "up":
+        kept = {k: v for k, v in kept.items() if k == "container"}
+    if running is None or port is None:
+        return kept
+    found = owner_of(port, {simple(name), simple(site.get("name", name))}, running)
+    if result["state"] == "up":
+        return {"container": found or ""}
+    if found or result.get("why") != "Connection refused" or earlier.get("container") == "":
+        return {k: v for k, v in kept.items() if k == "container"}
+    missing = kept.get("missing", time.time())
+    return {**kept, "missing": missing, "gone": time.time() - missing >= GONE_AFTER}
 
 
 # --- scheduled work ---------------------------------------------------------
@@ -1372,7 +1572,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="motectl", description="Manage Mote on this server.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("tick", help="do whatever is due (run by systemd)")
-    commands.add_parser("probe", help="check the services in services.ini (run by systemd)")
+    commands.add_parser("probe", help="find and check the websites on this server (run by systemd)")
     commands.add_parser("status", help="show the installed version and recent updates")
     commands.add_parser("check", help="check for a release now")
     commands.add_parser("update", help="update now, also outside the window")

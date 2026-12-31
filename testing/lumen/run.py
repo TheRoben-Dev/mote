@@ -262,13 +262,18 @@ name = Unchecked
 open = http://unchecked.test
 """
 FAKE_SERVICE = """
-import http.server
+import http.server, json, threading
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/icon.svg":
             self.send_response(200); self.end_headers(); self.wfile.write(b"<svg xmlns='http://www.w3.org/2000/svg'/>"); return
+        if self.path == "/config/apps/http/servers":
+            proxy = [{"handler": "reverse_proxy", "upstreams": [{"dial": "localhost:9003"}]}]
+            self.send_response(200); self.end_headers()
+            self.wfile.write(json.dumps({"s": {"routes": [{"match": [{"host": ["found.test"]}], "handle": proxy}]}}).encode()); return
         code = {"/login": 401, "/broken": 503}.get(self.path, 302)
         self.send_response(code); self.send_header("Location", "http://127.0.0.1:9002/"); self.end_headers()
+threading.Thread(target=http.server.HTTPServer(("127.0.0.1", 9003), H).serve_forever).start()
 http.server.HTTPServer(("127.0.0.1", 9001), H).serve_forever()
 """
 
@@ -293,7 +298,8 @@ def installing() -> None:
     sh("docker", "cp", str(work / "wikipedia-en.yaml"), f"{BOX}:/etc/mote/libraries/wikipedia-en.yaml")
     box(*install, "--yes")
     assert version() == "0.1.0"
-    extra = {"GITHUB_API": API, "GITHUB_RAW": API, "KEEP_FREE_GB": 1, "KIWIX_IMAGE": f"{REGISTRY}/kiwix:test", "LOGIN_IMAGE": f"{REGISTRY}/login:test"}
+    extra = {"GITHUB_API": API, "GITHUB_RAW": API, "KEEP_FREE_GB": 1, "CADDY": "http://127.0.0.1:9001",
+             "KIWIX_IMAGE": f"{REGISTRY}/kiwix:test", "LOGIN_IMAGE": f"{REGISTRY}/login:test"}
     bash("cat >> /etc/mote/mote.env <<'E'\n" + "".join(f"MOTE_{k}={v}\n" for k, v in extra.items()) + "E")
     ctl("apply")
     listening = box("ss", "-Hltn")
@@ -331,17 +337,20 @@ def services() -> None:
     states = {k: s["state"] for k, s in found.items()}
     assert states == {
         "up": "up", "login": "up", "down": "down", "broken": "down", "unreachable": "down", "nameless": "unknown", "unchecked": "unknown",
+        "found.test": "up",
     }, found
     assert found["down"]["why"] == "Connection refused" and "503" in found["broken"]["why"], found
     assert not any("127.0.0.1" in json.dumps(s) for s in found.values()), "the page shows a health-check address"
     icon = found["up"]["icon"]
     assert icon and "<svg" in bash(f"curl -sf http://127.0.0.1:8430{icon}"), found["up"]
     assert found["down"]["icon"] is None, found["down"]
+    seen = json.loads(box("cat", "/var/lib/mote/status/services.json"))
+    assert "missing" in seen["down"], f"the check couldn't ask Docker: {seen}"
     since = found["down"]["since"]
     time.sleep(1.1)
     box("systemctl", "start", "mote-probe.service")
     assert {s["id"]: s for s in api("GET", "/api/services")[1]["services"]}["down"]["since"] == since
-    ok("service checks: up, login page, refused, error 503, unreachable, unknown name and no check, and a website's icon")
+    ok("service checks: up, login page, refused, error 503, unreachable, unknown name and no check, a website's icon, and one that Caddy serves")
 
 
 def library() -> None:

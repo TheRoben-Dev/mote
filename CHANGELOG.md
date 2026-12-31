@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 (2026-12-31)
+
+- Websites that Caddy serves on your server show up by themselves, with a name and an icon.
+- A website whose container was deleted leaves the page after ten minutes. One that is only stopped or crashed still shows as down.
+- `hide = yes` in services.ini leaves a website off the page.
+
 ## 0.1.4 (2026-12-31)
 
 - Bump the web group across 1 directory with 2 updates (#13)

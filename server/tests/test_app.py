@@ -143,6 +143,15 @@ def test_services(shop: Any) -> None:
     assert "https://plex.test" in text and "unknown" in text and "127.0.0.1" not in text
 
 
+def test_found_and_removed_websites(shop: Any) -> None:
+    write_bytes(shop.config.etc / "services.ini", b"[a]\nname=Clips\nopen=https://a.test\ncheck=http://127.0.0.1:1/\n[b]\nopen=https://b.test\nhide=yes\n")
+    write_json(shop.config.status / "detected.json", {"c.test": {"name": "C", "open": "https://c.test", "check": "http://127.0.0.1:2/", "container": "sekret"}})
+    write_json(shop.config.status / "services.json", {"a": {"state": "down", "at": "2026-01-01T00:00:00Z", "gone": True}})
+    answer = web(shop).get("/api/services")
+    assert [s["name"] for s in answer.json()["services"]] == ["C"] and answer.json()["gone"] == ["Clips"]
+    assert "127.0.0.1" not in answer.text and "sekret" not in answer.text
+
+
 def test_a_website_icon_can_do_no_harm(shop: Any) -> None:
     write_bytes(shop.config.etc / "services.ini", b"[plex]\nopen=https://plex.test\n")
     name = "0" * 32 + ".svg"

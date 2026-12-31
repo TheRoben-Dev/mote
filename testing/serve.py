@@ -53,6 +53,10 @@ open = http://fireshare.test
 check = http://127.0.0.1:8080/
 group = other
 text = Shared clips
+[old]
+name = Old Wiki
+open = http://old.test
+check = http://127.0.0.1:8099/
 [nas]
 name = NAS
 open = http://nas.test
@@ -124,9 +128,11 @@ def keep_checking(state: Path) -> None:
     while True:
         up = {"state": "up", "at": stamp(seconds=20), "since": since, "ms": 12}
         write_json(state / "status" / "services.json", {
-            "trailnet": up, "plex": up, "portainer": up,
+            "old": {"state": "down", "at": stamp(seconds=20), "since": down, "why": "Connection refused", "missing": 0, "gone": True},
+            "paperless.test": up, "trailnet": up, "plex": up, "portainer": up,
             "fireshare": {"state": "down", "at": stamp(seconds=20), "since": down, "why": "Connection refused", "ms": None},
         })
+        write_json(state / "status" / "detected.json", {"paperless.test": {"name": "Paperless", "open": "http://paperless.test", "check": "http://127.0.0.1:8010/"}})
         write_json(state / "data" / "worker.json", {"at": stamp()})
         write_json(state / "data" / "shelf.json", {"at": stamp(), "available": True, "disk": {"free": 780_000_000_000, "total": 1_000_000_000_000}})
         time.sleep(50)

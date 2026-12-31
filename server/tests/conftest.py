@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import importlib.util
 import sys
 from collections.abc import Callable
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -43,3 +46,12 @@ def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Benc
     def make(fake: FakeGitHub | None = None, **env: str) -> Bench:
         return Bench(tmp_path, fake or FakeGitHub(), monkeypatch, **env)
     return make
+
+
+@pytest.fixture
+def ctl() -> Any:
+    spec = importlib.util.spec_from_loader("motectl", SourceFileLoader("motectl", str(ROOT / "deploy/motectl")))
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module

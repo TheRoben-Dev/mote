@@ -4,28 +4,15 @@ from __future__ import annotations
 
 import configparser
 import http.server
-import importlib.util
 import json
 import threading
 from collections.abc import Iterator
-from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-
 PNG, SVG, ICO = b"\x89PNG\r\n\x1a\nx", b"<?xml version='1.0'?><!-- x --><svg xmlns='x'/>", b"\0\0\1\0x"
-
-
-@pytest.fixture
-def ctl() -> Any:
-    spec = importlib.util.spec_from_loader("motectl", SourceFileLoader("motectl", str(ROOT / "deploy/motectl")))
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture

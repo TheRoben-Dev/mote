@@ -1,4 +1,4 @@
-"""Services from the server's own services.ini, with what the host's probe last found out about them.
+"""Websites from the server's own services.ini and the ones its probe found, with what that probe last found out about them.
 
 A container can't reach what listens on the host's 127.0.0.1. So the checks run on the host (`motectl probe`), and only their
 results come in here, as a file this side can read and not write.
@@ -31,6 +31,8 @@ def load(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
     found, problems = [], []
     for name in parser.sections():
         section = parser[name]
+        if section.get("hide", "").lower() in {"yes", "true", "1"}:
+            continue
         address = section.get("open", "")
         if urlsplit(address).scheme not in {"http", "https"}:
             problems.append(f"services.ini: {name} needs an address to open")
@@ -42,10 +44,23 @@ def load(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
     return found, problems
 
 
-def status(config: Config, now: float | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+def detected(config: Config, listed: set[str]) -> list[dict[str, Any]]:
+    """What the probe found by itself."""
+    found = read_json(config.status / "detected.json", {})
+    return [
+        {"id": name, "name": site["name"], "open": site["open"], "group": "other", "text": "", "checked": True, "app": None}
+        for name, site in found.items() if name not in listed and urlsplit(site["open"]).scheme in {"http", "https"}
+    ]
+
+
+def status(config: Config, now: float | None = None) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+    """The websites, what is wrong with services.ini, and the names of websites that aren't on the server any more."""
     now = time.time() if now is None else now
     services, problems = load(config.etc / "services.ini")
+    services += detected(config, {s["id"] for s in services})
     results, icons = read_json(config.status / "services.json", {}), read_json(config.status / "icons.json", {})
+    gone = [s["name"] for s in services if (results.get(s["id"]) or {}).get("gone")]
+    services = [s for s in services if not (results.get(s["id"]) or {}).get("gone")]
     for service in services:
         icon = (icons.get(service["id"]) or {}).get("file")
         result = results.get(service["id"]) or {}
@@ -58,4 +73,4 @@ def status(config: Config, now: float | None = None) -> tuple[list[dict[str, Any
             "state": result.get("state", "unknown") if fresh else "unknown", "at": at, "since": result.get("since") if fresh else None,
             "why": why, "ms": result.get("ms") if fresh else None, "icon": f"/site-icons/{icon}" if icon else None,
         }
-    return services, problems
+    return services, problems, gone
