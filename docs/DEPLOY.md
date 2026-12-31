@@ -115,7 +115,24 @@ run `setup` again. If the login server is down, only Settings is closed.
 
 ## Websites
 
-`/etc/mote/services.ini` lists the websites on the home page and on the Websites page. The file explains itself, and changes show up within a minute.
+Mote finds the websites on this server by itself, once a minute:
+
+- **New ones** come from Caddy's own configuration, which it gives to this server only, on `127.0.0.1:2019`. Every name with a `reverse_proxy`
+  behind it is added once it answers. Its name comes from its container. When its route is taken out of Caddy, it goes away.
+- **Removed ones** disappear when Docker has no container for them any more and nothing has listened on their port for ten minutes. The Websites
+  page names them, and they come back by themselves. A container that is stopped or crashed still exists, so that website stays, as down.
+
+Only websites checked on this server can be recognised as removed. One on another machine, or a program outside Docker, stays as down.
+A container that no name in Caddy leads to isn't added, because there is no address to open.
+
+`/etc/mote/services.ini` adds other websites, and changes the name, text or icon of one that was found. The file explains itself, and changes
+show up within a minute. To leave a website off the page:
+
+```ini
+[status]
+open = https://status.example.com
+hide = yes
+```
 
 Each one has two addresses. `open` is where its shortcut goes. `check` is what the server asks once a minute, and the page never shows it.
 The checks don't run in a container, because a container can't reach services on `127.0.0.1`. A systemd timer runs `motectl probe` on the
@@ -164,6 +181,7 @@ Edit `/etc/mote/mote.env`, then run `sudo motectl apply`.
 | `MOTE_LIBRARY`, `MOTE_LIBRARY_ON` | | Set by `motectl library`. Don't edit these two |
 | `MOTE_PROXY_NETWORK` | none | See above |
 | `MOTE_LOGIN`, `MOTE_ADDRESS` | none | Set by `motectl login`. Don't edit these two |
+| `MOTE_CADDY` | `http://127.0.0.1:2019` | Where Caddy tells what it serves. `off` finds no new websites |
 | `MOTE_MIRROR_VERSIONS` | 3 | Versions kept of each app: the newest and two older ones |
 | `MOTE_MIRROR_LIMIT_GB` | 30 | Older versions go first when it's full. The only copy of an app is never deleted |
 | `MOTE_LIBRARY_LIMIT_GB` | 120 | Limit for the library, with both editions in it |

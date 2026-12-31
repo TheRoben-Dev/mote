@@ -29,7 +29,7 @@ class Shared<T> {
   }
 }
 export const catalogue = new Shared<Catalogue>("/api/catalogue");
-const serviceList = new Shared<{ services: Service[]; problems: string[] }>("/api/services");
+const serviceList = new Shared<{ services: Service[]; problems: string[]; gone: string[] }>("/api/services");
 
 export function start(): void {
   const load = (): void => { if (!document.hidden) { void catalogue.load(); void serviceList.load(); } };
@@ -41,6 +41,7 @@ export function start(): void {
 export const useCatalogue = (): Catalogue | null => catalogue.use();
 export const useServices = (): Service[] | null => serviceList.use()?.services ?? null;
 export const useServiceProblems = (): string[] => serviceList.use()?.problems ?? [];
+export const useGone = (): string[] => serviceList.use()?.gone ?? [];
 
 export function useDevice(): Device {
   const [value, set] = useState(device);

@@ -78,13 +78,22 @@ test("a TV app has a short address and a code", async ({ page }) => {
 test("websites are one click away on the home page, whether they are up or not", async ({ page }) => {
   for (const path of ["/", "/websites", "/services"]) {
     await page.goto(path);
-    for (const [name, state] of [["Plex", "Up"], ["Fireshare", "Down"], ["Lightcone Server", "Unknown"], ["NAS", "Unknown"]] as const) {
+    for (const [name, state] of [["Plex", "Up"], ["Fireshare", "Down"], ["Paperless", "Up"], ["Lightcone Server", "Unknown"], ["NAS", "Unknown"]] as const) {
       const link = page.locator("a.site", { hasText: name }).first();
       await expect(link).toHaveAttribute("href", /^http:/);
       await expect(link).toHaveAttribute("target", "_blank");
       await expect(link).toHaveAccessibleName(new RegExp(`^${name} ?, .+\\.test.*, ${state}.*, opens in a new tab$`));
     }
   }
+});
+
+test("a website that was removed from the server is only named on the Websites page", async ({ page }) => {
+  await page.goto("/websites");
+  await expect(page.getByText("No longer on the server: Old Wiki")).toBeVisible();
+  await expect(page.locator("a.site", { hasText: "Old Wiki" })).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.locator("a.site", { hasText: "Paperless" })).toBeVisible();
+  await expect(page.getByText("Old Wiki")).toHaveCount(0);
 });
 
 test("the home page has the search, the websites and the downloads on the first screen", async ({ page }) => {
